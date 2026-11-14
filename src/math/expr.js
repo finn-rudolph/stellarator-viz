@@ -256,6 +256,11 @@ function mapTree(n, fn) {
   }
 }
 
+/** Put trees in the place of names: lookup(name) gives the tree, or nothing to keep the name. */
+export function substitute(tree, lookup) {
+  return mapTree(tree, s => lookup(s.name) || s);
+}
+
 /** Replace D_{m,n} / N_{m,n} calls by explicit polynomials in R, ln R and Z. */
 function expandMacros(n) {
   switch (n.t) {

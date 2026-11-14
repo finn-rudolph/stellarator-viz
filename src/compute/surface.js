@@ -9,21 +9,39 @@
 // Equal steps in theta* can be very unequal steps in space (points crowd together near the
 // X-points of neighbouring island chains), so the mesh itself takes points at equal arc length
 // along each cross-section, starting from the curve theta* = 0.
+//
+// A surface whose field lines close on themselves after one turn comes with its cross-section at
+// phi = 0 instead (p.ring, see pressure.js). Then the fine grid is made of the field lines through
+// that cross-section: the grid angle is a label of the field lines, and they are the lines on
+// which it is constant.
 
 import { TWO_PI } from './trace.js';
 import { axisAt } from './axis.js';
 import { resampleCurve } from './curve.js';
+import { traceOrbit } from './scan.js';
 
 const frac = x => x - Math.floor(x);
 
+/** Point at fractional index f on a closed curve of n points (R, Z in turn) starting at data[at] -> out. */
+function onCurve(data, at, n, f, out) {
+  const fl = Math.floor(f), t = f - fl;
+  const i1 = ((fl % n) + n) % n, i0 = (i1 + n - 1) % n, i2 = (i1 + 1) % n, i3 = (i1 + 2) % n;
+  const t2 = t * t, t3 = t2 * t;
+  const w0 = -0.5 * t3 + t2 - 0.5 * t, w1 = 1.5 * t3 - 2.5 * t2 + 1;
+  const w2 = -1.5 * t3 + 2 * t2 + 0.5 * t, w3 = 0.5 * t3 - 0.5 * t2;
+  out[0] = w0 * data[at + 2 * i0] + w1 * data[at + 2 * i1] + w2 * data[at + 2 * i2] + w3 * data[at + 2 * i3];
+  out[1] = w0 * data[at + 2 * i0 + 1] + w1 * data[at + 2 * i1 + 1] + w2 * data[at + 2 * i2 + 1] + w3 * data[at + 2 * i3 + 1];
+}
+
 /**
- * @param ctx   { field, axisTab, tracer }
- * @param p     result of probe() with plane samples (p.orbit.planes) and kind 'surface'
- * @param opts  { nTheta, nFine, nLines, lineTurns }
+ * @param ctx   { field, axis, axisTab, tracer }
+ * @param p     result of probe() with kind 'surface': with plane samples (p.orbit.planes), or with
+ *              the cross-section p.ring for a surface of closed field lines
+ * @param opts  { nTheta, nFine, nLines, lineTurns, planes }
+ * @returns the mesh and the field lines, or null if a field line of the surface is lost
  */
 export function buildSurface(ctx, p, opts) {
-  const { orbit, cls } = p;
-  const M = orbit.M, NT = opts.nTheta, iota = cls.iota;
+  const M = opts.planes, NT = opts.nTheta, iota = p.iota;
   const evalB = ctx.field.B;
   const b = new Float64Array(3);
 
@@ -38,17 +56,23 @@ export function buildSurface(ctx, p, opts) {
       cum[i + 1] = cum[i] + Math.hypot(fine[ring + 2 * k] - fine[ring + 2 * i], fine[ring + 2 * k + 1] - fine[ring + 2 * i + 1]);
     }
   };
-  // point on fine ring j at fractional index f (Catmull-Rom) -> out[0] = R, out[1] = Z
+  // point on fine ring j at fractional index f (Catmull-Rom) -> pt[0] = R, pt[1] = Z
   const pt = new Float64Array(2);
-  const onRing = (ring, f) => {
-    const fl = Math.floor(f), t = f - fl;
-    const i1 = ((fl % NF) + NF) % NF, i0 = (i1 + NF - 1) % NF, i2 = (i1 + 1) % NF, i3 = (i1 + 2) % NF;
-    const t2 = t * t, t3 = t2 * t;
-    const w0 = -0.5 * t3 + t2 - 0.5 * t, w1 = 1.5 * t3 - 2.5 * t2 + 1;
-    const w2 = -1.5 * t3 + 2 * t2 + 0.5 * t, w3 = 0.5 * t3 - 0.5 * t2;
-    pt[0] = w0 * fine[ring + 2 * i0] + w1 * fine[ring + 2 * i1] + w2 * fine[ring + 2 * i2] + w3 * fine[ring + 2 * i3];
-    pt[1] = w0 * fine[ring + 2 * i0 + 1] + w1 * fine[ring + 2 * i1 + 1] + w2 * fine[ring + 2 * i2 + 1] + w3 * fine[ring + 2 * i3 + 1];
-  };
+  const onRing = (ring, f) => onCurve(fine, ring, NF, f, pt);
+
+  if (p.ring) {
+    // closed field lines: follow the line through every point of the cross-section once around
+    const n = p.ring.length / 2;
+    for (let i = 0; i < NF; i++) {
+      onCurve(p.ring, 0, n, i * n / NF, pt);
+      const line = traceOrbit(ctx, pt[0], pt[1], 1, { planes: M });
+      if (!line.ok) return null;
+      for (let j = 0; j < M; j++) {
+        fine[2 * (NF * j + i)] = line.planes[2 * j];
+        fine[2 * (NF * j + i) + 1] = line.planes[2 * j + 1];
+      }
+    }
+  }
   // fractional index on the fine ring at a given arc length (uses the current `cum`)
   let cursor = 0;
   const indexAtLength = target => {
@@ -57,7 +81,10 @@ export function buildSurface(ctx, p, opts) {
   };
   for (let j = 0; j < M; j++) {
     const ring = 2 * NF * j;
-    resampleCurve(orbit.planes, 2 * M, 2 * j, cls.order, cls.ts, cls.n, NF, -iota * j / M, fine, ring);
+    if (!p.ring) {
+      const { orbit, cls } = p;
+      resampleCurve(orbit.planes, 2 * M, 2 * j, cls.order, cls.ts, cls.n, NF, -iota * j / M, fine, ring);
+    }
     arcLengths(ring);
     cursor = 0;
     for (let i = 0; i < NT; i++) {
@@ -125,12 +152,14 @@ export function buildSurface(ctx, p, opts) {
   const NP = Math.max(2, Math.round(M * opts.lineTurns)) + 1;      // points per line
   const linePositions = new Float32Array(3 * NL * NP);
   const lineTau = new Float32Array(NL * NP);
+  // how fast a field line advances in the grid angle: iota in theta*, not at all in a line label
+  const advance = p.ring ? 0 : iota;
   for (let l = 0; l < NL; l++) {
     let tau = 0, px = 0, py = 0, pz = 0, pB = 0;
     for (let q = 0; q < NP; q++) {
       const j = q % M;
       const phi = TWO_PI * j / M;
-      onRing(2 * NF * j, frac(seeds[l] + iota * q / M) * NF);
+      onRing(2 * NF * j, frac(seeds[l] + advance * q / M) * NF);
       const R = pt[0], Z = pt[1];
       const x = R * Math.cos(phi), y = R * Math.sin(phi);
       evalB(R, phi, Z, b);

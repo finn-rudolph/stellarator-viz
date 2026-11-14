@@ -154,6 +154,7 @@ button:focus-visible, summary:focus-visible {
   font-size: 13.5px; font-weight: 600; color: var(--accent);
 }
 .formula-label sub { font-size: 0.75em; }
+.formula-label.plain { font-weight: 500; color: var(--muted); }      /* "with", before the definitions */
 .formula textarea {
   border: 0; background: transparent; box-shadow: none !important;
   padding: 9px 10px 9px 4px;

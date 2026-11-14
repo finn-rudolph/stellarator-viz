@@ -2,7 +2,8 @@
 // choosing an example fills the formula fields in the panel, where it can be edited.
 //
 // Units: lengths in metres, B in tesla. Formulas are given in both coordinate systems;
-// the (x, y, z) versions describe the same field.
+// the (x, y, z) versions describe the same field. `definitions` are auxiliary quantities the
+// formulas use, one "name = formula" per line.
 
 // The stellarator examples are exact vacuum fields B = grad Phi built from Dommaschk's potentials
 // (Comput. Phys. Commun. 40 (1986) 203): dommD(m, n, R, Z) and dommN(m, n, R, Z) solve Laplace's
@@ -32,6 +33,33 @@ const SOLOVEV_XY = 'kappa*B0*R0^2/(2*q0) * ((x^2 + y^2 - R0^2)^2/(4*R0^4) + (x^2
 // resonant m = 2, n = 1 perturbation of the poloidal flux
 const KINK = 'delta*B0*(((R - R0)^2 - Z^2)*cos(phi) + 2*(R - R0)*Z*sin(phi))';
 const KINK_XY = 'delta*B0*(((sqrt(x^2 + y^2) - R0)^2 - z^2)*x + 2*(sqrt(x^2 + y^2) - R0)*z*y)/sqrt(x^2 + y^2)';
+
+// The two families of exact three-dimensional equilibria of M. Landreman, "Analytic toroidal 3D
+// MHD equilibria and steady Euler flows with invariant surfaces" (2026). Both are given in the
+// paper in Cartesian components and in its normalisation (lengths and B of order one).
+//
+// Family with iota = 2, eqs. (2.1)-(2.2):
+//     B = ((2 z x - (a/b) F y)/s, (2 z y + (b/a) F x)/s, 1 - s),
+//     a = sqrt(1 + eps), b = sqrt(1 - eps), s = x^2/a^2 + y^2/b^2, F = sqrt(1 - (1 - s)^2 - 4 z^2).
+// In cylindrical components, with s = R^2 (1 - eps cos 2 phi)/(1 - eps^2):
+//     B_R = R (2 Z - eps F sin 2 phi / (a b))/s,   B_phi = a b F / R,   B_Z = 1 - s.
+//
+// Family with shear, eqs. (3.1)-(3.2), written with complex numbers there:
+//     omega = x + i y,  K = conj(omega) sqrt(1 + eps/conj(omega)^2),  Xi = omega K + pi/2 - S,
+//     B_x + i B_y = i exp(-i lambda z) sin(Xi) / (2 K),   B_z = Re(exp(-i lambda z) cos(Xi)) / lambda.
+// In real terms: omega K = sigma + i nu is the square root with positive real part of
+// P + i Q = R^4 + eps omega^2, so sigma = sqrt((|P + i Q| + P)/2) and nu = Q/(2 sigma). With
+// xi = sigma - S,  sin(Xi) = c - i d  and  (c - i d)(sigma - i nu) = A - i D  as defined below,
+// and 1/K = omega (sigma - i nu)/|P + i Q|, which gives the components.
+const SHEARED = `w = sqrt(P^2 + Q^2)
+sigma = sqrt((w + P)/2)
+nu = Q/(2*sigma)
+xi = sigma - S
+c = cos(xi)*cosh(nu)
+d = sin(xi)*sinh(nu)
+A = c*sigma - d*nu
+D = c*nu + d*sigma`;
+const SHEARED_Z = v => `-(sin(xi)*cosh(nu)*cos(lambda*${v}) + cos(xi)*sinh(nu)*sin(lambda*${v}))/lambda`;
 
 export const PRESETS = [
   {
@@ -127,15 +155,67 @@ export const PRESETS = [
     },
     axisGuess: ['R0', '0'], limit: '0.29*R0',
   },
+  {
+    id: 'closed',
+    name: 'Analytic 3D equilibrium, closed field lines (Landreman)',
+    note: 'Exact equilibrium with pressure and without any symmetry. Every field line closes after ' +
+      'one turn: ι = 2 in the paper, −2 here, where the poloidal angle is counted the other way ' +
+      'round. The surfaces shown are those of constant pressure, and the Poincaré section has one ' +
+      'dot per field line.',
+    mode: 'B',
+    formulas: {
+      cyl: ['R*(2*Z - eps*F*sin(2*phi)/sqrt(1 - eps^2))/s', 'sqrt(1 - eps^2)*F/R', '1 - s'],
+      cart: ['(2*z*x - (a/b)*F*y)/s', '(2*z*y + (b/a)*F*x)/s', '1 - s'],
+    },
+    definitions: {
+      cyl: 's = R^2*(1 - eps*cos(2*phi))/(1 - eps^2)\nF = sqrt(1 - (1 - s)^2 - 4*Z^2)',
+      cart: 'a = sqrt(1 + eps)\nb = sqrt(1 - eps)\ns = x^2/a^2 + y^2/b^2\nF = sqrt(1 - (1 - s)^2 - 4*z^2)',
+    },
+    params: { eps: { value: 0.5, min: 0.05, max: 0.8, step: 0.05 } },
+    // the axis is at R = sqrt(1 - eps^2); surfaces exist out to where F vanishes, look less far
+    axisGuess: ['sqrt(1 - eps^2)', '0'], limit: '0.4*(1 - eps)',
+  },
+  {
+    id: 'sheared',
+    name: 'Analytic 3D equilibrium with shear (Landreman)',
+    note: 'Exact equilibrium with pressure whose rotational transform varies from surface to ' +
+      'surface (2.29 on the axis in the paper, with the opposite sign here). The magnetic axis is ' +
+      'a planar ellipse: S sets its size, eps its elongation, lambda the inverse height of the ' +
+      'surfaces.',
+    mode: 'B',
+    formulas: {
+      cyl: [
+        'R*(A*sin(lambda*Z) + D*cos(lambda*Z))/(2*w)',
+        'R*(A*cos(lambda*Z) - D*sin(lambda*Z))/(2*w)',
+        SHEARED_Z('Z'),
+      ],
+      cart: ['-E2/(2*w)', 'E1/(2*w)', SHEARED_Z('z')],
+    },
+    definitions: {
+      cyl: `P = R^4 + eps*R^2*cos(2*phi)\nQ = eps*R^2*sin(2*phi)\n${SHEARED}`,
+      cart: `P = (x^2 + y^2)^2 + eps*(x^2 - y^2)\nQ = 2*eps*x*y\n${SHEARED}\n` +
+        'E1 = (A*x + D*y)*cos(lambda*z) + (A*y - D*x)*sin(lambda*z)\n' +
+        'E2 = (A*y - D*x)*cos(lambda*z) - (A*x + D*y)*sin(lambda*z)',
+    },
+    params: {
+      eps: { value: 2, min: 0.1, max: 3, step: 0.1 },
+      S: { value: 1, min: 0.7, max: 2, step: 0.05 },
+      lambda: { value: 2, min: 0.5, max: 4, step: 0.1 },
+    },
+    // the axis is the ellipse sigma = S; look out to the surface psi = 1/8, where sigma = S + pi/6
+    axisGuess: ['sqrt((sqrt(4*S^2 + eps^2) - eps)/2)', '0'],
+    limit: 'sqrt((sqrt(4*(S + pi/6)^2 + eps^2) - eps)/2) - sqrt((sqrt(4*S^2 + eps^2) - eps)/2)',
+  },
 ];
 
-/** Panel state for a preset: { coords, mode, formulas: { cyl, cart }, params, axisGuess, limit }. */
+/** What the panel sends for a preset: { coords, mode, formulas, definitions, params, axisGuess, limit }. */
 export function presetSpec(preset, coords = 'cyl') {
   const params = {};
   for (const [name, p] of Object.entries(preset.params)) params[name] = p.value;
   return {
     coords, mode: preset.mode,
     formulas: preset.formulas[coords].slice(),
+    definitions: preset.definitions?.[coords] || '',
     params,
     axisGuess: preset.axisGuess.slice(),
     limit: preset.limit,

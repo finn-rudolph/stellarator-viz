@@ -5,6 +5,7 @@ import { TWO_PI } from './trace.js';
 import { axisAt } from './axis.js';
 import { fluxLabel } from './flux.js';
 import { resampleCurve } from './curve.js';
+import { pressureContour } from './pressure.js';
 
 const frac = x => x - Math.floor(x);
 
@@ -246,13 +247,47 @@ export function classify(orbit, cfg, axis) {
   return { kind, iota, n: kept, order, ts, gap, roughness, drift };
 }
 
+const RING = 512;               // points on a cross-section when its flux is computed
+
+/** Does the field line through (R0, Z0) at phi = 0 come back to that point after every turn? Its trace if so. */
+function closesOnItself(ctx, R0, Z0, scale) {
+  const turns = 3;
+  const orbit = traceOrbit(ctx, R0, Z0, turns);
+  if (!orbit.ok) return null;
+  const tolerance = 1e-5 * scale + 1e-7 * ctx.axis.R;      // well above the error of the integration
+  for (let k = 1; k <= turns; k++) {
+    if (Math.hypot(orbit.pts[2 * k] - R0, orbit.pts[2 * k + 1] - Z0) > tolerance) return null;
+  }
+  return orbit;
+}
+
+/**
+ * The surface through the point a distance s outboard of the axis if the field line from there
+ * closes on itself after one turn: such a line does not cover a surface, but in an equilibrium
+ * with pressure it lies on a surface of constant pressure (see pressure.js). Null otherwise.
+ */
+function closedLineSurface(ctx, s) {
+  const { axis } = ctx;
+  const orbit = closesOnItself(ctx, axis.R + s, axis.Z, s);
+  if (!orbit) return null;
+  const ring = pressureContour(ctx.field, axis, axis.R + s, axis.Z, RING);
+  if (!ring) return null;
+  const psi = fluxLabel(ctx.field.B, ring, RING, axis.R, axis.Z);
+  // the line winds around the axis a whole number of times per turn
+  const iota = Math.round((orbit.wind[orbit.turns] - orbit.wind[0]) / (TWO_PI * orbit.turns));
+  return { s, kind: 'surface', iota, psi, turns: 1, orbit: null, cls: null, ring, reason: '' };
+}
+
 /**
  * Trace from the point a distance s outboard of the axis and classify, doubling the number of
  * turns while the line has not filled its surface yet.
- * Returns { s, kind: 'surface' | 'cloud' | 'lost', iota, psi, turns, orbit, cls, reason }.
+ * Returns { s, kind: 'surface' | 'cloud' | 'lost', iota, psi, turns, orbit, cls, reason }, and for
+ * a surface of closed field lines `ring`, its cross-section at phi = 0, instead of orbit and cls.
  */
 export function probe(ctx, s, turns, turnsMax, cfg, planes = 0) {
   const { axis } = ctx;
+  const closed = closedLineSurface(ctx, s);
+  if (closed) return closed;
   let orbit, cls;
   for (;;) {
     orbit = traceOrbit(ctx, axis.R + s, axis.Z, turns, { planes });
@@ -265,10 +300,9 @@ export function probe(ctx, s, turns, turnsMax, cfg, planes = 0) {
     return { s, kind: 'cloud', iota: cls.iota, psi: NaN, turns, orbit, cls, reason: cls.kind };
   }
   // cross-section at phi = 0 as a smooth closed curve, then the flux through it
-  const N = 512;
-  const ring = new Float64Array(2 * N);
-  resampleCurve(orbit.pts, 2, 0, cls.order, cls.ts, cls.n, N, 0, ring);
-  const psi = fluxLabel(ctx.field.B, ring, N, axis.R, axis.Z);
+  const ring = new Float64Array(2 * RING);
+  resampleCurve(orbit.pts, 2, 0, cls.order, cls.ts, cls.n, RING, 0, ring);
+  const psi = fluxLabel(ctx.field.B, ring, RING, axis.R, axis.Z);
   return { s, kind: 'surface', iota: cls.iota, psi, turns, orbit, cls, reason: '' };
 }
 

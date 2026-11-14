@@ -82,9 +82,14 @@ export class Panel {
     this.coords = 'cyl';
     this.mode = 'phi';
     this.formulas = {};
+    this.definitions = {};   // auxiliary definitions used by the formulas, as typed
     for (const c of Object.keys(COORDS)) {
       this.formulas[c] = {};
-      for (const [m, n] of Object.entries(MODES)) this.formulas[c][m] = Array(n).fill('');
+      this.definitions[c] = {};
+      for (const [m, n] of Object.entries(MODES)) {
+        this.formulas[c][m] = Array(n).fill('');
+        this.definitions[c][m] = '';
+      }
     }
     this.params = {};        // name -> value
     this.paramMeta = {};     // name -> { min, max, step }
@@ -161,7 +166,10 @@ export class Panel {
     if (!preset) return;
     this.preset = preset;
     this.mode = preset.mode;
-    for (const c of Object.keys(COORDS)) this.formulas[c][preset.mode] = preset.formulas[c].slice();
+    for (const c of Object.keys(COORDS)) {
+      this.formulas[c][preset.mode] = preset.formulas[c].slice();
+      this.definitions[c][preset.mode] = preset.definitions?.[c] || '';
+    }
     for (const [name, p] of Object.entries(preset.params)) {
       this.params[name] = p.value;
       this.paramMeta[name] = { min: p.min, max: p.max, step: p.step };
@@ -218,19 +226,45 @@ export class Panel {
       box.append(node);
       return { node, area, error };
     });
+
+    // auxiliary definitions, shared by the formulas above
+    {
+      const area = el('textarea', {
+        value: this.definitions[this.coords][this.mode], rows: 1, spellcheck: false, autocapitalize: 'off',
+        placeholder: 'name = formula, one per line (optional)',
+      });
+      area.setAttribute('aria-label', 'Definitions used in the formulas');
+      const error = el('p', { class: 'formula-error', hidden: true });
+      const node = el('div', { class: 'formula' },
+        el('div', { class: 'formula-box' }, el('span', { class: 'formula-label plain', textContent: 'with' }), area),
+        error);
+      area.addEventListener('input', () => {
+        this.definitions[this.coords][this.mode] = area.value;
+        this._markCustom();
+        this._setDirty(true);
+        this._validate();
+      });
+      // Enter starts the next definition here
+      area.addEventListener('keydown', e => {
+        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); this.apply(); }
+      });
+      box.append(node);
+      this.definitionsNode = { node, area, error };
+    }
+
     const vars = COORDS[this.coords].vars.join(', ');
     const relation = { B: '', phi: '<i>B</i> = ∇<i>Φ</i>. ', A: '<i>B</i> = ∇ × <i>A</i>. ' }[this.mode];
     $('formula-help').innerHTML =
-      `${relation}In terms of <code>${vars}</code>; any other name becomes a parameter. ` +
-      'Functions: <code>sin cos tan asin acos atan atan2 sinh cosh tanh exp log sqrt abs besselI dommD dommN</code>, ' +
-      'constant <code>pi</code>. Enter applies.';
+      `${relation}In terms of <code>${vars}</code>; any other name becomes a parameter, unless it is ` +
+      'defined under “with”. Functions: <code>sin cos tan asin acos atan atan2 sinh cosh tanh exp log sqrt ' +
+      'abs besselI dommD dommN</code>, constant <code>pi</code>. Enter applies (Ctrl+Enter in the definitions).';
     this._validate();
   }
 
   /** Check the syntax of the formulas on screen; update error messages and parameter sliders. */
   _validate() {
     const spec = this._spec();
-    const { params, errors } = analyze(spec);
+    const { params, errors, definitions } = analyze(spec);
     errors.forEach((message, i) => {
       const f = this.formulaNodes[i];
       const empty = !spec.formulas[i].trim();
@@ -238,8 +272,12 @@ export class Panel {
       f.error.hidden = !message || empty;
       f.error.textContent = message || '';
     });
+    const d = this.definitionsNode;
+    d.node.classList.toggle('invalid', !!definitions);
+    d.error.hidden = !definitions;
+    d.error.textContent = definitions || '';
     this._renderParams(params);
-    return errors.every(e => !e);
+    return errors.every(e => !e) && !definitions;
   }
 
   _renderParams(names) {
@@ -285,6 +323,7 @@ export class Panel {
     return {
       coords: this.coords, mode: this.mode,
       formulas: this.formulas[this.coords][this.mode].slice(),
+      definitions: this.definitions[this.coords][this.mode],
       params: { ...this.params, ...params },
       axisGuess: [$('axis-r').value.trim() || '1', $('axis-z').value.trim() || '0'],
       limit: $('limit').value.trim(),
@@ -321,11 +360,12 @@ export class Panel {
     if (fraction !== null) $('progress-bar').style.width = `${Math.round(100 * fraction)}%`;
   }
 
+  /** @param formulaIndex number of the formula the message is about, 'definitions', or null for the field as a whole */
   showFieldError(message, formulaIndex = null) {
     this.setStatus('');
     this.setProgress(null);
-    if (formulaIndex !== null && this.formulaNodes[formulaIndex]) {
-      const f = this.formulaNodes[formulaIndex];
+    const f = formulaIndex === 'definitions' ? this.definitionsNode : this.formulaNodes[formulaIndex];
+    if (f) {
       f.node.classList.add('invalid');
       f.error.hidden = false;
       f.error.textContent = message;
@@ -343,8 +383,9 @@ export class Panel {
     this.setProgress(null);
     $('psi').disabled = false;
     $('psi-max').textContent = `last closed surface · ${formatFlux(info.psiMax)}`;
+    const metres = v => (Math.abs(v) < 5e-5 ? 0 : v).toFixed(4);        // no "-0.0000"
     $('field-info').textContent =
-      `Magnetic axis at R = ${info.axis.R.toFixed(4)} m, Z = ${info.axis.Z.toFixed(4)} m. ` +
+      `Magnetic axis at R = ${metres(info.axis.R)} m, Z = ${metres(info.axis.Z)} m. ` +
       `Closed flux surfaces out to about ${trim(info.minorRadius, 3)} m from it.`;
     if (info.warnings.length) {
       const box = $('field-error');
@@ -376,7 +417,9 @@ export class Panel {
     const shown = ' Shown instead: points on one field line (a Poincaré cloud).';
     const fraction = known ? nearbyFraction(iota) : null;
     if (result.kind === 'surface') {
-      note.textContent = 'Flux surface';
+      note.textContent = result.closedLines
+        ? 'Surface of constant pressure. Its field lines close on themselves after one turn.'
+        : 'Flux surface';
     } else if (result.reason === 'lost') {
       note.textContent = 'The field line from here leaves the confinement region.' + shown;
     } else if (fraction && fraction.q > 1) {

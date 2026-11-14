@@ -8,7 +8,7 @@
 // the 3D view; the plane, the number of field lines and of turns only the 2D view.
 //
 // Optional URL parameters, handy for bookmarks:
-//   ?preset=l2|l3|dommaschk|tokamak|islands   &coords=cyl|cart   &psi=0..1   &cut=degrees   &field=0
+//   ?preset=l2|l3|dommaschk|tokamak|islands|closed|sheared   &coords=cyl|cart   &psi=0..1   &cut=degrees   &field=0
 //   &view=2d   &phi=degrees   &lines=number   &turns=number
 
 import { SECTION_LINES_MAX } from '../config.js';

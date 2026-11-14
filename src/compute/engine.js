@@ -11,6 +11,7 @@ import { evaluateConstant } from '../math/expr.js';
 import { Tracer } from './trace.js';
 import { findAxis, axisCurve } from './axis.js';
 import { scanField, probe, startForPsi } from './scan.js';
+import { pressureAxis } from './pressure.js';
 import { buildSurface } from './surface.js';
 import { buildCloud } from './poincare.js';
 import { startPoints } from './section.js';
@@ -45,14 +46,35 @@ export class Engine {
     let limit = limitText ? constant(limitText, 'Scan limit') : CFG.DEFAULT_SCAN_LIMIT * guessR;
     if (!(limit > 0)) throw new Error('Scan limit must be positive');
 
-    const makeTracer = (R, Z) => new Tracer(field.B, {
-      rtol: CFG.TRACE_RTOL, atol: 1e-3 * CFG.TRACE_RTOL * R, hmax: CFG.TRACE_HMAX,
-      Rmin: Math.max(1e-3 * R, R - 3 * limit), Rmax: R + 3 * limit, Zmin: Z - 4 * limit, Zmax: Z + 4 * limit,
-    });
+    // The box a field line must stay in. It is generous outwards, because the axis itself need
+    // not be a circle: in the sheared analytic equilibrium it is an ellipse several times as long as wide.
+    const makeTracer = (R, Z) => {
+      const reach = Math.max(4 * limit, 4 * R);
+      return new Tracer(field.B, {
+        rtol: CFG.TRACE_RTOL, atol: 1e-3 * CFG.TRACE_RTOL * R, hmax: CFG.TRACE_HMAX,
+        Rmin: Math.max(1e-3 * R, R - 3 * limit), Rmax: R + reach, Zmin: Z - reach, Zmax: Z + reach,
+      });
+    };
 
     progress(0, 'Finding the magnetic axis');
     let tracer = makeTracer(guessR, guessZ);
-    const axis = findAxis(tracer, guessR, guessZ);
+    let axis = null;
+    {
+      // Where every field line closes on itself after one turn, every point is a fixed point of
+      // the return map and the usual search has nothing to hold on to. In an equilibrium the
+      // axis is then the line where the pressure gradient vanishes.
+      const d = 0.05 * limit;
+      const closed = [[0, 0], [d, 0], [0, d]].every(([dr, dz]) => {
+        const out = new Float64Array(2);
+        return tracer.map(guessR + dr, guessZ + dz, out)
+          && Math.hypot(out[0] - guessR - dr, out[1] - guessZ - dz) < 1e-7 * guessR;
+      });
+      if (closed) {
+        const found = pressureAxis(field, guessR, guessZ, guessR);
+        if (found) axis = { ...found, residual: 0, trace: 2 };
+      }
+    }
+    axis ||= findAxis(tracer, guessR, guessZ);
     if (!axis) {
       throw new Error(`No magnetic axis found near R = ${fmt(guessR)}, Z = ${fmt(guessZ)}. ` +
         'Check the field (B_φ must not vanish) or change the axis guess under Advanced.');
@@ -192,13 +214,15 @@ export class Engine {
     if (p.kind !== 'surface') return { kind: p.kind, p };
     const mesh = buildSurface(ctx, p, {
       nTheta: CFG.MESH_THETA, nFine: CFG.MESH_THETA_FINE, nLines: CFG.N_FIELD_LINES, lineTurns: CFG.FIELD_LINE_TURNS,
+      planes: CFG.MESH_PHI,
     });
+    if (!mesh) return { kind: 'lost', p: { ...p, kind: 'lost', reason: 'lost' } };
     return { kind: 'surface', p, mesh };
   }
 
   /**
-   * What to show for the flux label psi (Wb): { kind: 'surface', psi, iota, mesh } or
-   * { kind: 'cloud', psi, iota, reason, cloud }.
+   * What to show for the flux label psi (Wb): { kind: 'surface', psi, iota, turns, closedLines, mesh }
+   * or { kind: 'cloud', psi, iota, reason, cloud }.
    */
   surfaceAt(psi) {
     if (!this.ctx) throw new Error('No field has been set');
@@ -218,7 +242,10 @@ export class Engine {
     }
 
     if (found.kind === 'surface') {
-      return { kind: 'surface', psi: found.p.psi, iota: found.p.iota, turns: found.p.turns, mesh: found.mesh };
+      return {
+        kind: 'surface', psi: found.p.psi, iota: found.p.iota, turns: found.p.turns, mesh: found.mesh,
+        closedLines: !!found.p.ring,          // a surface of constant pressure, made of closed field lines
+      };
     }
     const cloud = buildCloud(ctx, ctx.axis.R + s, ctx.axis.Z, CFG.CLOUD_TURNS, CFG.CLOUD_POINTS, CFG.CLOUD_SEED);
     return {

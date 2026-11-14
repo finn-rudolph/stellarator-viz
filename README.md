@@ -19,7 +19,7 @@ copies of scripts for hours after they have changed. A hard reload does not refr
 the web workers, so the page can end up waiting for an outdated worker; emptying the browser cache
 is the only way out then.
 
-Optional URL parameters: `?preset=l2|l3|dommaschk|tokamak|islands`, `&coords=cyl|cart`,
+Optional URL parameters: `?preset=l2|l3|dommaschk|tokamak|islands|closed|sheared`, `&coords=cyl|cart`,
 `&psi=0..1` (fraction of the largest ψ), `&cut=<degrees>`, `&field=0`; for the Poincaré section
 `&view=2d`, `&phi=<degrees>`, `&lines=<number>`, `&turns=<number>`.
 
@@ -51,13 +51,26 @@ dommD(m, n, R, Z)        Dommaschk's D_{m,n}:  dommD(m, n, R, Z) * cos(m*phi)  s
 dommN(m, n, R, Z)        Dommaschk's N_{m,n}   (R and Z in units of the major radius)
 ```
 
-Any other name is a parameter and gets a slider. Enter (or the Apply button) applies an edited
-formula; moving a parameter slider applies on release. Lengths are in metres and **B** in tesla.
+Any other name is a parameter and gets a slider, unless it is defined in the box "with" below the
+formulas: one `name = formula` per line, in any order, for quantities the formulas share (for
+example `s = x^2/a^2 + y^2/b^2`). Enter (or the Apply button) applies an edited formula, Ctrl+Enter
+in the definitions; moving a parameter slider applies on release. Lengths are in metres and **B**
+in tesla.
+
+The last two examples are the exact three-dimensional equilibria of M. Landreman, "Analytic
+toroidal 3D MHD equilibria and steady Euler flows with invariant surfaces" (2026), in the paper's
+normalisation.
 
 **Flux surface.** The slider sets the flux label ψ = Ψ_T / 2π in weber, where Ψ_T is the toroidal
 flux through the cross-section of the surface. It runs from the magnetic axis to the last closed
 surface that was found. The surface is coloured by |**B**|; the colour range is fixed per field.
-ι is the rotational transform of the surface shown.
+ι is the rotational transform of the surface shown: turns of a field line around the magnetic axis
+per turn around the torus, counted counter-clockwise in the (R, Z) plane as φ increases. Papers
+that count the poloidal angle the other way round quote the opposite sign.
+
+If the field lines of a surface close on themselves after a single turn, one line does not cover
+the surface. Where the field has a pressure gradient, ∇p = (∇×**B**)×**B**, the page then shows the
+surface of constant pressure through that line instead (`src/compute/pressure.js`).
 
 Where there is no flux surface at the chosen ψ (an island chain, a chaotic region, or a field line
 that closes on itself), the view shows a Poincaré cloud instead: points on one field line at random
@@ -151,7 +164,8 @@ surface), and the random dash patterns.
   surface to a few parts in 10⁴ of the minor radius.
 - A surface whose ι is very close to a rational number with a small denominator needs many turns
   before one field line covers it; the page follows a line for up to 3200 turns and otherwise shows
-  the Poincaré cloud. Exactly rational surfaces (closed field lines) are always shown as a cloud.
+  the Poincaré cloud. Exactly rational surfaces (closed field lines) are shown as a cloud, except
+  those whose lines close after one turn in a field with a pressure gradient (see above).
 - A field given by components is taken as it is. If it is not divergence-free, the panel says so
   when surfaces are found anyway; usually none are found.
 - The scan looks outboard of the axis in the plane φ = 0. Where to look for the axis and how far
