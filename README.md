@@ -1,29 +1,38 @@
 # Stellarator field explorer
 
-Interactive 3D view of the flux surfaces and field lines of a toroidal magnetic field.
-Plain JavaScript modules and WebGL2: no libraries, no build step.
+Interactive view of a toroidal magnetic field: its flux surfaces and field lines in 3D, and a
+Poincaré section in 2D. Plain JavaScript modules and WebGL2: no libraries, no build step.
 
 ## Run
 
 ```
-python3 -m http.server 8000
+python3 serve.py
 ```
 
-then open <http://localhost:8000> in Chrome. (The page has to come from a server: browsers do not
+then open <http://localhost:8080> in Chrome. (The page has to come from a server: browsers do not
 load JavaScript modules or workers from `file://`.) The fonts are loaded from Google Fonts; without
 a connection the page falls back to the system sans-serif.
 
+`serve.py` is Python's built-in server plus one header that makes the browser check for changed
+files on every load. `python3 -m http.server` works too, but then the browser keeps running old
+copies of scripts for hours after they have changed. A hard reload does not refresh the scripts of
+the web workers, so the page can end up waiting for an outdated worker; emptying the browser cache
+is the only way out then.
+
 Optional URL parameters: `?preset=l2|l3|dommaschk|tokamak|islands`, `&coords=cyl|cart`,
-`&psi=0..1` (fraction of the largest ψ), `&cut=<degrees>`, `&field=0`.
+`&psi=0..1` (fraction of the largest ψ), `&cut=<degrees>`, `&field=0`; for the Poincaré section
+`&view=2d`, `&phi=<degrees>`, `&lines=<number>`, `&turns=<number>`.
 
 ## Using it
 
-| | |
-|---|---|
-| Drag left/right | rotate about the Z axis |
-| Drag up/down | tilt about the horizontal axis parallel to the screen (stops at the poles) |
-| Wheel, two-finger scroll, pinch | zoom |
-| Double-click | reset the view |
+The switch at the top of the view chooses between the 3D view and the 2D Poincaré section. The
+panel shows the field in both, and below it the controls of the view that is shown.
+
+| | 3D view | 2D Poincaré section |
+|---|---|---|
+| Drag | left/right: rotate about the Z axis; up/down: tilt (stops at the poles) | move |
+| Wheel, two-finger scroll, pinch | zoom | zoom about the pointer |
+| Double-click | reset the view | reset the view |
 
 **Magnetic field.** Choose an example or type a field. The field can be given in (R, φ, Z) or
 (x, y, z), in one of three ways:
@@ -59,7 +68,22 @@ move along **B** at a speed proportional to |**B**|. The lengths of the dashes a
 between them are random (log-normal). "Cut-away" removes a wedge of the torus, centred on φ = 0, so
 that the inside and the magnetic axis are visible.
 
-Settings that are not in the panel (number of field lines, dash lengths, surface opacity, mesh
+**Poincaré section.** The 2D view follows a number of field lines for many turns and puts a dot
+wherever one crosses the plane φ = const, in the (R, Z) plane with equal scales. Flux surfaces show
+up as closed curves, island chains as chains of small closed curves, chaotic regions as scattered
+dots. A cross marks the magnetic axis.
+
+- The field lines start at random points inside the last closed surface, uniform in toroidal flux.
+  That is ψ uniform at random with a random place on the surface, and it hits islands in proportion
+  to their size. Each line has one colour, from the magnetic axis (dark) outwards (light), so that
+  neighbouring lines can be told apart.
+- φ sets the plane. The lines stay the same ones, with the same colours; moving the slider follows
+  them again, and the picture builds up within a second or two.
+- "Field lines" and "Turns per field line" set how many lines and how many dots per line. More of
+  either continues the picture, fewer hides part of it.
+- "New points" draws other field lines. Without it the lines are the same on every visit.
+
+Settings that are not in the panel (number of field lines in 3D, dash lengths, surface opacity, mesh
 resolution, colours, tolerances, …) are constants in [`config.js`](config.js).
 
 ## How it works
@@ -80,21 +104,32 @@ resolution, colours, tolerances, …) are constants in [`config.js`](config.js).
 6. **Rendering** (`src/render`). WebGL2 with depth peeling for correct transparency, rendered at
    twice the resolution and averaged down.
 
-Steps 1–5 run in a Web Worker (`src/compute/worker.js` around `engine.js`).
+7. **Poincaré section** (`src/compute/section.js`, `src/sectionView.js`). Start points are drawn
+   inside the cross-section of the last closed surface at φ = 0 by rejection, with a probability
+   proportional to B_φ, which makes them uniform in toroidal flux. The flow of the field conserves
+   that flux, so the lines are spread the same way in every other plane. Each line is followed
+   from φ = 0 to the plane and then once around per dot.
+
+Steps 1–5 run in a Web Worker (`src/compute/worker.js` around `engine.js`). The field lines of the
+Poincaré section are followed by up to four more workers (`sectionWorker.js`), a few turns of
+every line at a time, so the 3D view never waits for them and the picture fills in evenly.
 
 ## Files
 
 ```
 index.html, style.css      page and design
+serve.py                   development server
 config.js                  constants that are set in source only
-src/main.js                connects panel, worker and view
+src/main.js                connects panel, worker and the two views
+src/sectionView.js         the 2D view: start points, workers, stored dots
 src/presets.js             the built-in example fields
 src/ui/                    control panel, colour bar
 src/math/                  formula parser, symbolic derivatives, compiler, special functions, matrices,
                            random numbers
 src/field/                 from formulas to B(R, φ, Z)
-src/compute/               everything that runs in the worker
-src/render/                WebGL: camera, depth peeling, surface, dashes and their pattern, axis, cloud
+src/compute/               everything that runs in the workers
+src/render/                WebGL: camera, depth peeling, surface, dashes and their pattern, axis, cloud;
+                           the 2D plot; colour maps
 tests/                     run with:  node --test tests/*.test.js
 ```
 
@@ -107,7 +142,8 @@ node --test tests/*.test.js
 They cover the formula language and its derivatives, the Dommaschk functions (Laplace's equation),
 the example fields (divergence-free; vacuum fields curl-free; both coordinate systems agree), the
 whole computation against the Solov'ev tokamak, for which the axis, ι on the axis and ψ are known
-in closed form, and the random dash patterns.
+in closed form, the Poincaré section (start points uniform in ψ; every dot of a line on its flux
+surface), and the random dash patterns.
 
 ## Accuracy and limits
 

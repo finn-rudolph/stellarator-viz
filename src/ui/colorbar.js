@@ -1,9 +1,16 @@
-// Colour bar for the field strength, using the same colour map as the surface.
+// Colour bars: for the field strength, in the colour map of the surface, and for the field lines
+// of the Poincare section.
 
-import { colormapGradient } from '../render/colormap.js';
+import { SECTION_COLOR_RANGE } from '../../config.js';
+import { colormapGradient, VIRIDIS } from '../render/colormap.js';
 
 export function setupColorbar(gradientElement) {
   gradientElement.style.background = colormapGradient('to right');
+}
+
+/** The colours of the field lines in the Poincare section, from the magnetic axis outwards. */
+export function setupSectionLegend(gradientElement) {
+  gradientElement.style.background = colormapGradient('to right', VIRIDIS, SECTION_COLOR_RANGE);
 }
 
 /** range: [min, max] of |B| in tesla (fixed per field, so the psi slider does not rescale colours). */

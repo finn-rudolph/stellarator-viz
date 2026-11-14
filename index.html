@@ -13,13 +13,18 @@
 <body>
   <main id="view">
     <canvas id="canvas" aria-label="3D view of the magnetic field"></canvas>
+    <canvas id="section" aria-label="Poincaré section of the magnetic field" hidden></canvas>
     <div id="progress" class="progress" hidden><div id="progress-bar"></div></div>
     <header class="title">
       <h1>Stellarator field explorer</h1>
-      <p id="subtitle"></p>
+      <p><span id="subtitle"></span><span id="subtitle-view"></span></p>
     </header>
+    <div class="view-switch" role="group" aria-label="View">
+      <button id="view-3d" type="button" aria-pressed="true">3D view</button>
+      <button id="view-2d" type="button" aria-pressed="false">2D Poincaré section</button>
+    </div>
     <p id="view-message" class="view-message" hidden></p>
-    <p class="hint">Drag to rotate · scroll to zoom · double-click to reset the view</p>
+    <p id="hint" class="hint"></p>
   </main>
 
   <aside id="panel">
@@ -75,7 +80,7 @@
       <p id="field-info" class="note small"></p>
     </section>
 
-    <section>
+    <section id="surface-section">
       <h2>Flux surface</h2>
       <div class="slider-head">
         <span class="symbol"><i>ψ</i></span>
@@ -91,7 +96,36 @@
       <p id="surface-note" class="chip"></p>
     </section>
 
-    <section>
+    <section id="section-controls" hidden>
+      <h2>Poincaré section</h2>
+      <div class="slider-block">
+        <div class="slider-head"><span class="symbol"><i>φ</i></span><output id="phi-value">0°</output></div>
+        <input id="phi" type="range" min="0" max="359" step="1" value="0">
+        <div class="slider-ends"><span>plane of the section</span></div>
+      </div>
+      <div class="slider-block">
+        <div class="slider-head"><span class="label">Field lines</span><output id="lines-value"></output></div>
+        <input id="lines" type="range" min="10" max="200" step="1" value="40">
+      </div>
+      <div class="slider-block">
+        <div class="slider-head"><span class="label">Turns per field line</span><output id="turns-value"></output></div>
+        <input id="turns" type="range" min="100" max="3000" step="100" value="600">
+      </div>
+      <div class="actions">
+        <button id="new-points" type="button">New points</button>
+        <span id="section-status" class="status"></span>
+      </div>
+      <p class="note small">Each field line starts at a random point inside the last closed surface (uniform in
+        toroidal flux) and leaves one dot every time it crosses the plane.</p>
+
+      <div class="colorbar">
+        <div class="colorbar-head"><span class="label">Colour: where the field line starts</span></div>
+        <div id="section-gradient" class="gradient"></div>
+        <div class="slider-ends"><span>magnetic axis</span><span>last closed surface</span></div>
+      </div>
+    </section>
+
+    <section id="display-section">
       <h2>Display</h2>
       <label class="switch">
         <input id="show-field" type="checkbox" checked>

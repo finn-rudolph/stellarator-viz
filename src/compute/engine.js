@@ -1,8 +1,9 @@
 // The computation behind the page, independent of how it is called (worker.js wraps it for the
 // browser; the tests call it directly).
 //
-//   setField(spec)  compile the field, find the magnetic axis, scan for flux surfaces
-//   surfaceAt(psi)  the flux surface with that flux label, or a Poincare cloud if there is none
+//   setField(spec)      compile the field, find the magnetic axis, scan for flux surfaces
+//   surfaceAt(psi)      the flux surface with that flux label, or a Poincare cloud if there is none
+//   startPoints(n, seed) random field lines for the Poincare section
 
 import * as CFG from '../../config.js';
 import { buildField } from '../field/field.js';
@@ -12,6 +13,7 @@ import { findAxis, axisCurve } from './axis.js';
 import { scanField, probe, startForPsi } from './scan.js';
 import { buildSurface } from './surface.js';
 import { buildCloud } from './poincare.js';
+import { startPoints } from './section.js';
 
 const classifyCfg = {
   maxGap: CFG.MAX_GAP, maxRoughness: CFG.MAX_ROUGHNESS,
@@ -20,7 +22,7 @@ const classifyCfg = {
 };
 
 export class Engine {
-  constructor() { this.ctx = null; this.scan = null; this.info = null; }
+  constructor() { this.ctx = null; this.scan = null; this.info = null; this.edgeRing = null; }
 
   /**
    * @param spec  { coords, mode, formulas, params, axisGuess: [exprR, exprZ], limit: expr or '' }
@@ -28,7 +30,7 @@ export class Engine {
    * Throws an Error with a readable message if the field cannot be used.
    */
   async setField(spec, hooks = {}) {
-    this.ctx = null; this.scan = null; this.info = null;
+    this.ctx = null; this.scan = null; this.info = null; this.edgeRing = null;
     const progress = hooks.progress || (() => {});
     const field = buildField(spec);
 
@@ -99,6 +101,22 @@ export class Engine {
     }
     let { bMin, bMax } = edge.mesh;
     const rMax = edge.mesh.rMax, zMax = edge.mesh.zMax;
+
+    // For the Poincare section: the last closed surface in the plane phi = 0 (the first ring of
+    // the mesh, where x = R), and the box in the (R, Z) plane that holds it at every phi.
+    const frame = { rMin: Infinity, rMax: -Infinity, zMin: Infinity, zMax: -Infinity };
+    {
+      const { nTheta, positions: pos } = edge.mesh;
+      this.edgeRing = new Float64Array(2 * nTheta);
+      for (let i = 0; i < nTheta; i++) { this.edgeRing[2 * i] = pos[3 * i]; this.edgeRing[2 * i + 1] = pos[3 * i + 2]; }
+      for (let v = 0; v < pos.length; v += 3) {
+        const R = Math.hypot(pos[v], pos[v + 1]), Z = pos[v + 2];
+        if (R < frame.rMin) frame.rMin = R;
+        if (R > frame.rMax) frame.rMax = R;
+        if (Z < frame.zMin) frame.zMin = Z;
+        if (Z > frame.zMax) frame.zMax = Z;
+      }
+    }
     let divergence = 0;
     const b = new Float64Array(3);
     {
@@ -146,8 +164,25 @@ export class Engine {
       minorRadius: scan.lcfs.s,
       direction: tracer.sign || 1,
       warnings,
+      // what the Poincare section needs besides the field itself
+      section: {
+        frame,
+        box: { Rmin: tracer.Rmin, Rmax: tracer.Rmax, Zmin: tracer.Zmin, Zmax: tracer.Zmax },
+        axis: axisTab,                 // the axis at every phi, for axisAt()
+      },
     };
     return this.info;
+  }
+
+  /**
+   * Field lines for the Poincare section: `count` random points in the plane phi = 0, uniform in
+   * toroidal flux inside the last closed surface. Float64Array of R, Z, radius (0 at the axis ..
+   * 1 at the last closed surface) per point.
+   */
+  startPoints(count, seed) {
+    if (!this.ctx) throw new Error('No field has been set');
+    const { ctx, edgeRing } = this;
+    return startPoints(edgeRing, edgeRing.length / 2, ctx.axis, ctx.field.B, count, seed, CFG.SECTION_PSI_MIN);
   }
 
   /** Trace from a distance s outboard of the axis and build what is found there. */

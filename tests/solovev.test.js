@@ -1,10 +1,4 @@
-// End-to-end checks against a field with known answers: the Solov'ev tokamak.
-//
-//   poloidal flux   psi_P = C [ (R^2 - R0^2)^2 / (4 R0^4) + R^2 Z^2 / (kappa^2 R0^4) ],  C = kappa B0 R0^2 / (2 q0)
-//   B = grad psi_P x grad phi + (B0 R0 / R) e_phi
-//
-// Known: field lines stay on psi_P = const; iota on the axis is 1/q0; the toroidal flux inside a
-// surface is B0 R0 ∫∫ dR dZ / R over the region psi_P <= c, a one-dimensional integral.
+// End-to-end checks against a field with known answers: the Solov'ev tokamak (see solovev.js).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as CFG from '../config.js';
@@ -13,26 +7,7 @@ import { Tracer, TWO_PI } from '../src/compute/trace.js';
 import { probe } from '../src/compute/scan.js';
 import { buildField } from '../src/field/field.js';
 import { PRESETS, presetSpec } from '../src/presets.js';
-
-const preset = PRESETS.find(p => p.id === 'tokamak');
-const spec = presetSpec(preset);
-const { B0, R0, q0, kappa } = spec.params;
-const C = kappa * B0 * R0 * R0 / (2 * q0);
-const psiP = (R, Z) => C * ((R * R - R0 * R0) ** 2 / (4 * R0 ** 4) + R * R * Z * Z / (kappa * kappa * R0 ** 4));
-
-// psi = Psi_T / 2 pi inside the surface psi_P = c, by the substitution R^2 = R0^2 (1 + 2 sqrt(c/C) sin t)
-function exactPsi(c) {
-  const a = 2 * Math.sqrt(c / C), n = 20000;
-  let sum = 0;
-  for (let i = 0; i < n; i++) {
-    const t = -Math.PI / 2 + (i + 0.5) * Math.PI / n;
-    const R2 = R0 * R0 * (1 + a * Math.sin(t)), R = Math.sqrt(R2);
-    const zMax = kappa * R0 * R0 / R * Math.sqrt(c / C) * Math.cos(t);
-    const dR = R0 * R0 * a * Math.cos(t) / (2 * R) * (Math.PI / n);
-    sum += 2 * zMax / R * dR;
-  }
-  return B0 * R0 * sum / TWO_PI;
-}
+import { spec, R0, q0, psiP, exactPsi } from './solovev.js';
 
 test('integrator: field lines stay on their flux surface, dense output is accurate', () => {
   const field = buildField(spec);

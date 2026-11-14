@@ -38,7 +38,7 @@ i { font-style: italic; font-family: var(--sans); }
 
 #view { position: relative; min-width: 0; min-height: 0; }
 
-#canvas {
+#canvas, #section {
   position: absolute; inset: 0;
   width: 100%; height: 100%;
   display: block;
@@ -46,7 +46,7 @@ i { font-style: italic; font-family: var(--sans); }
   touch-action: none;
   outline: none;
 }
-#canvas.dragging { cursor: grabbing; }
+#canvas.dragging, #section.dragging { cursor: grabbing; }
 
 .title { position: absolute; top: 22px; left: 26px; pointer-events: none; }
 .title h1 { margin: 0; font-size: 19px; font-weight: 700; letter-spacing: -0.01em; }
@@ -56,6 +56,20 @@ i { font-style: italic; font-family: var(--sans); }
   position: absolute; left: 26px; bottom: 18px; margin: 0;
   font-size: 12px; color: var(--muted); pointer-events: none;
 }
+
+/* 3D view | 2D Poincare section */
+.view-switch {
+  position: absolute; top: 20px; right: 22px;
+  display: flex; gap: 2px; padding: 3px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 11px;
+}
+.view-switch button {
+  padding: 6px 13px; border: 0; border-radius: 8px;
+  background: transparent; color: var(--muted);
+  font-size: 12.5px; white-space: nowrap;
+}
+.view-switch button:hover { color: var(--ink); }
+.view-switch button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
 
 .view-message {
   position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
@@ -227,7 +241,9 @@ input[type="range"]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 4px 
 input[type="range"]:disabled { cursor: default; opacity: 0.45; }
 
 .slider-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 6px; }
+.slider-block { margin-bottom: 14px; }
 .symbol { font-size: 15px; font-weight: 600; color: var(--ink); }
+.label { font-size: 12px; font-weight: 600; color: var(--muted); }
 output { font: 500 13px var(--mono); color: var(--ink); font-variant-numeric: tabular-nums; }
 .slider-ends { display: flex; justify-content: space-between; margin-top: 4px; font-size: 11.5px; color: var(--muted); }
 .slider-ends span { font-variant-numeric: tabular-nums; }
@@ -303,4 +319,8 @@ details input[type="text"] { font: 500 12.5px var(--mono); padding: 6px 8px; }
   body { grid-template-columns: 1fr; grid-template-rows: 58vh minmax(0, 1fr); }
   #panel { border-left: 0; border-top: 1px solid var(--line); }
   .hint { display: none; }
+}
+/* no room for the switch next to the title: put it below */
+@media (max-width: 600px) {
+  .view-switch { top: 78px; left: 22px; right: auto; }
 }

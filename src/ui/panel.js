@@ -1,12 +1,14 @@
-// The control panel on the right: field input, parameters, psi slider, display options.
+// The control panel on the right: field input and parameters, and below them the controls of the
+// view that is shown: psi slider and display options for the 3D view, plane, number of field lines
+// and turns for the Poincare section.
 //
 // The panel owns what the user has typed. Each coordinate system and each input mode keeps its
 // own formulas, so switching back and forth loses nothing.
 
-import { CUTAWAY_DEFAULT_DEG } from '../../config.js';
+import { CUTAWAY_DEFAULT_DEG, SECTION_LINES, SECTION_LINES_MAX, SECTION_TURNS, SECTION_TURNS_MAX } from '../../config.js';
 import { analyze, COORDS, MODES } from '../field/field.js';
 import { PRESETS } from '../presets.js';
-import { setupColorbar, updateColorbar } from './colorbar.js';
+import { setupColorbar, setupSectionLegend, updateColorbar } from './colorbar.js';
 
 const $ = id => document.getElementById(id);
 
@@ -72,7 +74,8 @@ function setFill(input) {
 
 export class Panel {
   /**
-   * @param handlers { onField(spec), onPsi(fraction), onShowField(on), onCutaway(degrees) }
+   * @param handlers { onField(spec), onPsi(fraction), onShowField(on), onCutaway(degrees),
+   *                   onSection({ phi (degrees), lines, turns }), onNewPoints() }
    */
   constructor(handlers) {
     this.handlers = handlers;
@@ -138,6 +141,16 @@ export class Panel {
     setFill(cutAngle);
 
     setupColorbar($('colorbar-gradient'));
+
+    // Poincare section
+    $('lines').max = SECTION_LINES_MAX;
+    $('turns').max = SECTION_TURNS_MAX;
+    for (const id of ['phi', 'lines', 'turns']) {
+      $(id).addEventListener('input', () => { this._showSection(); this.handlers.onSection(this.section); });
+    }
+    $('new-points').addEventListener('click', () => this.handlers.onNewPoints());
+    setupSectionLegend($('section-gradient'));
+    this.setSection({ phi: 0, lines: SECTION_LINES, turns: SECTION_TURNS });
   }
 
   // ---- field input -----------------------------------------------------------------------
@@ -385,6 +398,38 @@ export class Panel {
     $('surface-note').className = 'chip';
     $('surface-note').textContent = '';
     $('field-info').textContent = '';
+  }
+
+  // ---- which view ------------------------------------------------------------------------
+
+  /** Show the controls of the 3D view ('3d') or of the Poincare section ('2d'). */
+  setView(view) {
+    $('surface-section').hidden = $('display-section').hidden = view !== '3d';
+    $('section-controls').hidden = view !== '2d';
+  }
+
+  // ---- Poincare section ------------------------------------------------------------------
+
+  get section() { return { phi: +$('phi').value, lines: +$('lines').value, turns: +$('turns').value }; }
+
+  /** @param values any of { phi (degrees), lines, turns }; out-of-range values go to the nearest allowed one */
+  setSection(values) {
+    for (const [id, value] of Object.entries(values)) if (Number.isFinite(value)) $(id).value = value;
+    this._showSection();
+  }
+
+  _showSection() {
+    for (const id of ['phi', 'lines', 'turns']) setFill($(id));
+    $('phi-value').textContent = `${$('phi').value}°`;
+    $('lines-value').textContent = $('lines').value;
+    $('turns-value').textContent = $('turns').value;
+  }
+
+  /** @param status { dots, fraction: part of the dots that are there, or null if nothing is running } */
+  setSectionStatus({ dots, fraction }) {
+    const status = $('section-status');
+    status.textContent = `${dots.toLocaleString('en-US').replace(/,/g, '\u202f')} dots`;
+    status.classList.toggle('busy', fraction !== null);
   }
 
   // ---- display options -------------------------------------------------------------------

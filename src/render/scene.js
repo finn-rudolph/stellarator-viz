@@ -36,6 +36,7 @@ export class Scene {
     this.cut = 0;                // cut-away angle in radians, 0 = off
     this.showField = true;
     this.kind = 'none';          // 'surface' | 'cloud' | 'none'
+    this.active = true;          // false while the view is hidden: nothing is drawn then
 
     this.pixelScale = 1;
     this.dirty = true;
@@ -96,6 +97,12 @@ export class Scene {
 
   setShowField(on) { this.showField = on; this.invalidate(); }
 
+  /** Hidden views are not drawn; what changes meanwhile is drawn when the view comes back. */
+  setActive(on) {
+    this.active = on;
+    if (on) this.resize();
+  }
+
   /** Cut-away: remove the wedge |phi| < degrees / 2 (0 switches it off). */
   setCutaway(degrees) {
     this.cut = Math.min(Math.max(degrees, 0), 359.5) * Math.PI / 180;
@@ -112,7 +119,7 @@ export class Scene {
   }
 
   _schedule() {
-    if (this.frameRequested) return;
+    if (this.frameRequested || !this.active) return;
     this.frameRequested = true;
     requestAnimationFrame(() => {
       this.frameRequested = false;
@@ -123,6 +130,7 @@ export class Scene {
 
   resize() {
     const { canvas } = this;
+    if (!this.active) return;                    // hidden: no size
     const cssWidth = Math.max(1, canvas.clientWidth), cssHeight = Math.max(1, canvas.clientHeight);
     const dpr = window.devicePixelRatio || 1;
     canvas.width = Math.round(cssWidth * dpr);

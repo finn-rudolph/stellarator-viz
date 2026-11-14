@@ -34,6 +34,19 @@ export const CLOUD_TURNS = 600;         // toroidal turns the field line is foll
 export const CLOUD_POINT_PX = 2.4;      // dot diameter in CSS pixels
 export const CLOUD_SEED = 20261113;     // fixed seed: the same psi always gives the same cloud
 
+// ---- Poincare section (the 2D view) -------------------------------------------------------
+export const SECTION_LINES = 40;        // field lines when the page opens (slider: 10 to SECTION_LINES_MAX)
+export const SECTION_LINES_MAX = 200;
+export const SECTION_TURNS = 600;       // crossings of the plane per field line when the page opens
+export const SECTION_TURNS_MAX = 3000;
+export const SECTION_PSI_MIN = 0.01;    // no field lines start inside this fraction of the largest psi
+export const SECTION_SEED = 20261115;   // fixed seed: the same field lines on every visit ("New points" draws others)
+export const SECTION_RTOL = 1e-9;       // relative tolerance of the integrator for these lines
+export const SECTION_DOT_PX = 1.5;      // dot size in CSS pixels
+export const SECTION_COLOR_RANGE = [0, 0.85];   // the part of matplotlib's "viridis" that is used, from the axis
+                                                // outwards; its yellow end is too faint on the background
+export const SECTION_WORKERS = 4;       // at most this many workers follow the lines side by side
+
 // ---- Field-line tracing ------------------------------------------------------------------
 export const TRACE_RTOL = 5e-10;        // relative tolerance of the Dormand-Prince integrator for traces of up to
                                         // 200 turns; longer traces use a tighter one (see traceOrbit)

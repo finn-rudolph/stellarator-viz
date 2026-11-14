@@ -3,10 +3,12 @@
 // Messages in:
 //   { type: 'field', id, spec }      compile a field, find its axis, scan for flux surfaces
 //   { type: 'surface', id, psi }     the surface (or Poincare cloud) for one value of psi
+//   { type: 'startPoints', id, count, seed }   random field lines for the Poincare section
 // Messages out (all carry the id of the request they answer):
 //   { type: 'progress', id, fraction, stage }
 //   { type: 'field', id, info }      or { type: 'error', request: 'field', id, message, formula }
 //   { type: 'surface', id, result }  or { type: 'error', request: 'surface', id, message }
+//   { type: 'startPoints', id, seed, points }   or { type: 'error', request: 'startPoints', id, message }
 //
 // A newer 'field' request cancels the one that is running: the scan checks between start points.
 
@@ -53,11 +55,22 @@ function surface(msg) {
   }
 }
 
+function startPoints(msg) {
+  try {
+    const points = engine.startPoints(msg.count, msg.seed);
+    postMessage({ type: 'startPoints', id: msg.id, seed: msg.seed, points }, [points.buffer]);
+  } catch (e) {
+    postMessage({ type: 'error', request: 'startPoints', id: msg.id, message: e.message || String(e), formula: null });
+  }
+}
+
+const HANDLERS = { field: setField, surface, startPoints };
+
 // Requests are handled strictly one after the other, except that a 'field' request is noticed
 // by a running scan (through latestField) so that the scan stops early.
 let queue = Promise.resolve();
 self.onmessage = event => {
   const msg = event.data;
   if (msg.type === 'field') latestField = msg.id;
-  queue = queue.then(() => (msg.type === 'field' ? setField(msg) : surface(msg)));
+  queue = queue.then(() => HANDLERS[msg.type]?.(msg));
 };
