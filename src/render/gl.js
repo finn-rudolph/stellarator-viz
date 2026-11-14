@@ -63,7 +63,7 @@ uniform vec2 uViewport;      // size of the render target in pixels
 /**
  * Fragment-shader helpers:
  *   peel()        depth peeling: drop everything that is not behind the previous layer
- *   cutAway(p)    true inside the wedge 0 < phi < uCut that the cut-away removes
+ *   cutAway(p)    true inside the wedge |phi| < uCut / 2 that the cut-away removes
  */
 export const FRAGMENT_COMMON = `
 uniform highp sampler2D uPrevDepth;
@@ -78,9 +78,6 @@ void peel() {
 }
 
 bool cutAway(vec3 p) {
-  if (uCut <= 0.0) return false;
-  float a = atan(p.y, p.x);
-  if (a < 0.0) a += 6.283185307179586;
-  return a < uCut;
+  return uCut > 0.0 && abs(atan(p.y, p.x)) < 0.5 * uCut;
 }
 `;

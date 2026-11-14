@@ -1,7 +1,5 @@
-// Colour map for the field strength: matplotlib's "plasma", restricted to the range set in
-// config.js (violet to orange), so that white dashes stay readable everywhere.
+// Colour map for the field strength: matplotlib's "plasma", from dark blue to bright yellow.
 
-import { COLORMAP_RANGE } from '../../config.js';
 import { createTexture } from './gl.js';
 
 // plasma at 33 equally spaced positions; values in between are interpolated linearly
@@ -13,8 +11,7 @@ const PLASMA = [
 
 /** Colour for t in [0, 1] as [r, g, b] in 0..1. */
 export function colorAt(t) {
-  const [lo, hi] = COLORMAP_RANGE;
-  const x = (lo + (hi - lo) * Math.min(Math.max(t, 0), 1)) * (PLASMA.length - 1);
+  const x = Math.min(Math.max(t, 0), 1) * (PLASMA.length - 1);
   const i = Math.min(Math.floor(x), PLASMA.length - 2), f = x - i;
   return [0, 1, 2].map(c => PLASMA[i][c] * (1 - f) + PLASMA[i + 1][c] * f);
 }

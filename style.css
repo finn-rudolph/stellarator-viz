@@ -6,9 +6,9 @@
   --muted: #756d7d;
   --line: #e3dacb;
   --line-strong: #cfc4b2;
-  --accent: #5a2ca0;        /* violet end of the colour map */
+  --accent: #5a2ca0;        /* a violet of the colour map */
   --accent-soft: #ece4f6;
-  --warm: #e9812f;          /* orange end of the colour map */
+  --warm: #e9812f;          /* an orange of the colour map */
   --error: #b3261e;
   --error-soft: #fbe9e6;
   --good: #2f7d5b;
@@ -249,7 +249,13 @@ output { font: 500 13px var(--mono); color: var(--ink); font-variant-numeric: ta
 .chip.cloud::before { background: var(--warm); }
 
 /* switches */
-.switch { display: flex; align-items: center; gap: 11px; margin-bottom: 11px; cursor: pointer; font-weight: 500; user-select: none; }
+/* position: relative keeps the hidden checkbox inside its label. Without it the checkbox is placed
+   relative to the page, sticks out below the window when the panel is taller than the window, and
+   the browser scrolls the whole page to it when it gets the focus. */
+.switch {
+  position: relative;
+  display: flex; align-items: center; gap: 11px; margin-bottom: 11px; cursor: pointer; font-weight: 500; user-select: none;
+}
 .switch input { position: absolute; opacity: 0; pointer-events: none; }
 .switch .track {
   position: relative; flex: none;

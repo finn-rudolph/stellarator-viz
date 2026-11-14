@@ -54,12 +54,13 @@ Where there is no flux surface at the chosen ψ (an island chain, a chaotic regi
 that closes on itself), the view shows a Poincaré cloud instead: points on one field line at random
 toroidal angles.
 
-**Display.** "Show magnetic field" draws 30 field lines on the surface as short white dashes that
-move along **B** at a speed proportional to |**B**|. "Cut-away" removes a wedge of the torus so that
-the inside and the magnetic axis are visible.
+**Display.** "Show magnetic field" draws 30 field lines on the surface as thin white dashes that
+move along **B** at a speed proportional to |**B**|. The lengths of the dashes and of the gaps
+between them are random (log-normal). "Cut-away" removes a wedge of the torus, centred on φ = 0, so
+that the inside and the magnetic axis are visible.
 
-Settings that are not in the panel (number of field lines, surface opacity, mesh resolution,
-colours, tolerances, …) are constants in [`config.js`](config.js).
+Settings that are not in the panel (number of field lines, dash lengths, surface opacity, mesh
+resolution, colours, tolerances, …) are constants in [`config.js`](config.js).
 
 ## How it works
 
@@ -89,10 +90,11 @@ config.js                  constants that are set in source only
 src/main.js                connects panel, worker and view
 src/presets.js             the built-in example fields
 src/ui/                    control panel, colour bar
-src/math/                  formula parser, symbolic derivatives, compiler, special functions, matrices
+src/math/                  formula parser, symbolic derivatives, compiler, special functions, matrices,
+                           random numbers
 src/field/                 from formulas to B(R, φ, Z)
 src/compute/               everything that runs in the worker
-src/render/                WebGL: camera, depth peeling, surface, dashes, axis, cloud
+src/render/                WebGL: camera, depth peeling, surface, dashes and their pattern, axis, cloud
 tests/                     run with:  node --test tests/*.test.js
 ```
 
@@ -103,9 +105,9 @@ node --test tests/*.test.js
 ```
 
 They cover the formula language and its derivatives, the Dommaschk functions (Laplace's equation),
-the example fields (divergence-free; vacuum fields curl-free; both coordinate systems agree), and
-the whole computation against the Solov'ev tokamak, for which the axis, ι on the axis and ψ are
-known in closed form.
+the example fields (divergence-free; vacuum fields curl-free; both coordinate systems agree), the
+whole computation against the Solov'ev tokamak, for which the axis, ι on the axis and ψ are known
+in closed form, and the random dash patterns.
 
 ## Accuracy and limits
 

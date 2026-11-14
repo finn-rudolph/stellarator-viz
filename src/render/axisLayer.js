@@ -95,7 +95,7 @@ export class AxisLayer {
     if (!this.indexCount) return;
     const gl = this.gl, { program, u } = this.prog;
     gl.useProgram(program);
-    frame.apply(u, false);
+    frame.apply(u);
     gl.uniform3fv(u.uColor, this.color);
     gl.bindVertexArray(this.vao);
     gl.drawElements(gl.TRIANGLES, this.indexCount, gl.UNSIGNED_INT, 0);

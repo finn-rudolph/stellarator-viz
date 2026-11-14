@@ -70,7 +70,7 @@ export class CloudLayer {
     if (!this.count) return;
     const gl = this.gl, { program, u } = this.prog;
     gl.useProgram(program);
-    frame.apply(u, true);
+    frame.apply(u);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, frame.colormap);
     gl.uniform1i(u.uColormap, 0);

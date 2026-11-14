@@ -4,9 +4,14 @@
 // ---- Field lines -------------------------------------------------------------------------
 export const N_FIELD_LINES = 30;        // lines per surface, evenly spaced by arc length at phi = 0
 export const FIELD_LINE_TURNS = 1;      // toroidal turns each line is followed for
-export const DASH_WIDTH_PX = 2.2;       // dash thickness in CSS pixels
-export const DASH_PERIOD = 0.09;        // dash + gap length, as a fraction of the major radius
-export const DASH_DUTY = 0.38;          // fraction of the period that is drawn
+export const DASH_WIDTH_PX = 1.1;       // dash thickness in CSS pixels
+// Dash and gap lengths are random: log-normal with these medians (as fractions of the major radius)
+// and this spread, cut off at two sigma (see src/render/dashPattern.js).
+export const DASH_LENGTH = 0.11;        // median dash length
+export const DASH_GAP = 0.08;           // median gap length
+export const DASH_SPREAD = 0.55;        // sigma of log(length): 0 = all equal; at 0.55, about 70 % of the lengths
+                                        // are within a factor 1.7 of the median and all within a factor 3
+export const DASH_SEED = 20261114;      // fixed seed: the same pattern on every visit
 export const DASH_SPEED = 0.22;         // travel speed in major radii per second (at mean |B|)
 export const DASH_FADE = 0.35;          // fade-in/out length at the line ends, in major radii
 export const DASH_COLOR = [1.0, 1.0, 1.0];
@@ -17,14 +22,10 @@ export const SURFACE_OPACITY = 0.8;
 export const MESH_THETA = 96;           // mesh points the short way around
 export const MESH_PHI = 240;            // mesh points the long way around
 export const MESH_THETA_FINE = 480;     // points per cross-section before they are spread evenly by arc length
-export const COLORMAP_RANGE = [0.05, 0.82];   // the part of matplotlib's "plasma" that is used: violet to
-                                              // orange, leaving out the bright yellow end
 
 // ---- Magnetic axis and cut-away ----------------------------------------------------------
 export const AXIS_RADIUS = 0.007;       // tube radius as a fraction of the major radius
 export const AXIS_COLOR = [0.13, 0.11, 0.16];
-export const OUTLINE_WIDTH_PX = 1.6;    // cross-section outline on the cut faces
-export const OUTLINE_COLOR = [0.13, 0.11, 0.16];
 export const CUTAWAY_DEFAULT_DEG = 90;
 
 // ---- Poincare cloud (shown where no flux surface exists) --------------------------------
@@ -55,6 +56,6 @@ export const BACKGROUND = [0.953, 0.929, 0.886];   // #f3ede2, light beige
 export const PEEL_PASSES = 4;           // depth-peeling layers
 export const MIN_RENDER_SCALE = 2;      // supersampling: render at least this many pixels per CSS pixel
 export const FOV_DEG = 32;
-export const CAMERA_AZIMUTH_DEG = 40;
+export const CAMERA_AZIMUTH_DEG = -5;       // looks into the cut-away, which is centred on phi = 0
 export const CAMERA_ELEVATION_DEG = 28;
 export const MAX_ELEVATION_DEG = 89;    // vertical drag stops just short of the poles

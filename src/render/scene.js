@@ -7,10 +7,9 @@ import { DepthPeeler } from './peel.js';
 import { colormapTexture } from './colormap.js';
 import { SurfaceLayer } from './surfaceLayer.js';
 import { RibbonLayer } from './dashLayer.js';
+import { dashPattern } from './dashPattern.js';
 import { AxisLayer } from './axisLayer.js';
 import { CloudLayer } from './cloudLayer.js';
-
-const TWO_PI = 2 * Math.PI;
 
 export class Scene {
   constructor(canvas) {
@@ -24,13 +23,11 @@ export class Scene {
     this.cloud = new CloudLayer(gl, CFG.CLOUD_POINT_PX);
     this.axis = new AxisLayer(gl, CFG.AXIS_COLOR);
     this.dashes = new RibbonLayer(gl, {
-      dashed: true, widthPx: CFG.DASH_WIDTH_PX, color: CFG.DASH_COLOR, rimColor: [0.08, 0.05, 0.12],
-      rim: CFG.DASH_EDGE, period: CFG.DASH_PERIOD, duty: CFG.DASH_DUTY, fade: CFG.DASH_FADE,
+      widthPx: CFG.DASH_WIDTH_PX, color: CFG.DASH_COLOR, rimColor: [0.08, 0.05, 0.12], rim: CFG.DASH_EDGE,
+      pattern: dashPattern({
+        rows: CFG.N_FIELD_LINES, dash: CFG.DASH_LENGTH, gap: CFG.DASH_GAP, sigma: CFG.DASH_SPREAD, seed: CFG.DASH_SEED,
+      }),
     });
-    this.outlines = new RibbonLayer(gl, {
-      dashed: false, widthPx: CFG.OUTLINE_WIDTH_PX, color: CFG.OUTLINE_COLOR, rimColor: CFG.OUTLINE_COLOR, rim: 1,
-    });
-    this.outlines.useCut = false;
 
     this.fieldRange = [0, 1];
     this.majorRadius = 1;
@@ -38,7 +35,6 @@ export class Scene {
     this.direction = 1;          // +1 if B points towards increasing phi
     this.cut = 0;                // cut-away angle in radians, 0 = off
     this.showField = true;
-    this.mesh = null;            // the surface currently shown (kept for the cut outlines)
     this.kind = 'none';          // 'surface' | 'cloud' | 'none'
 
     this.pixelScale = 1;
@@ -66,9 +62,9 @@ export class Scene {
 
   /** Nothing to show (e.g. while a broken field is being edited). */
   clear() {
-    this.kind = 'none'; this.mesh = null;
+    this.kind = 'none';
     this.surface.visible = false;
-    this.cloud.clear(); this.dashes.clear(); this.outlines.clear(); this.axis.clear();
+    this.cloud.clear(); this.dashes.clear(); this.axis.clear();
     this.invalidate();
   }
 
@@ -77,7 +73,6 @@ export class Scene {
     if (result.kind === 'surface') {
       const mesh = result.mesh;
       this.kind = 'surface';
-      this.mesh = mesh;
       this.surface.setMesh(mesh);
       this.cloud.clear();
       const { count, points, positions, tau } = mesh.lines;
@@ -92,38 +87,19 @@ export class Scene {
       this.dashes.setLines(lines);
     } else {
       this.kind = 'cloud';
-      this.mesh = null;
       this.surface.visible = false;
       this.dashes.clear();
       this.cloud.setPoints(result.cloud);
     }
-    this._updateOutlines();
     this.invalidate();
   }
 
   setShowField(on) { this.showField = on; this.invalidate(); }
 
-  /** Cut-away: remove the wedge 0 < phi < degrees (0 switches it off). */
+  /** Cut-away: remove the wedge |phi| < degrees / 2 (0 switches it off). */
   setCutaway(degrees) {
     this.cut = Math.min(Math.max(degrees, 0), 359.5) * Math.PI / 180;
-    this._updateOutlines();
     this.invalidate();
-  }
-
-  /** Outline of the surface's cross-section on the two faces of the cut. */
-  _updateOutlines() {
-    if (!this.mesh || this.cut <= 0) { this.outlines.clear(); return; }
-    const { nTheta: nt, nPhi: np, positions } = this.mesh;
-    const ringAt = angle => {
-      const f = (angle / TWO_PI) * np;
-      const j0 = Math.floor(f) % np, j1 = (j0 + 1) % np, t = f - Math.floor(f);
-      const ring = new Float32Array(3 * nt);
-      for (let i = 0; i < 3 * nt; i++) {
-        ring[i] = (1 - t) * positions[3 * nt * j0 + i] + t * positions[3 * nt * j1 + i];
-      }
-      return { positions: ring, count: nt, closed: true };
-    };
-    this.outlines.setLines([ringAt(0), ringAt(this.cut)]);
   }
 
   // ---- drawing -----------------------------------------------------------------------------
@@ -167,8 +143,10 @@ export class Scene {
     const { viewProj, eye } = this.camera.matrices(peeler.width / peeler.height);
     const time = (performance.now() - this.start) / 1000;
     // dashes travel along B: towards increasing phi if B_phi > 0
-    const shift = this.direction * time * CFG.DASH_SPEED / CFG.DASH_PERIOD;
-    const dashShift = shift - Math.floor(shift);
+    const dashTravel = this.direction * time * CFG.DASH_SPEED;
+    // The field lines begin and end in the plane phi = 0, where the dashes fade in and out. With
+    // the cut-away that plane is in the middle of the removed wedge, and no fading is needed.
+    const dashFade = this.cut > 0 && Number.isInteger(CFG.FIELD_LINE_TURNS) ? 0 : CFG.DASH_FADE;
 
     const frame = {
       colormap: this.colormap,
@@ -181,12 +159,12 @@ export class Scene {
       previousDepth: null,
       cut: this.cut,
       // uniforms shared by all scene programs
-      apply(u, useCut = true) {
+      apply(u) {
         gl.uniformMatrix4fv(u.uViewProj, false, viewProj);
         gl.uniform3fv(u.uEye, eye);
         gl.uniform2f(u.uViewport, peeler.width, peeler.height);
         gl.uniform1i(u.uLayer, this.layer);
-        gl.uniform1f(u.uCut, useCut ? this.cut : 0);
+        gl.uniform1f(u.uCut, this.cut);
         gl.activeTexture(gl.TEXTURE1);
         gl.bindTexture(gl.TEXTURE_2D, this.previousDepth);
         gl.uniform1i(u.uPrevDepth, 1);
@@ -200,10 +178,7 @@ export class Scene {
       this.axis.draw(frame);
       this.surface.draw(frame);
       this.cloud.draw(frame);
-      if (this.kind === 'surface') {
-        this.outlines.draw(frame);
-        if (this.showField) this.dashes.draw(frame, dashShift);
-      }
+      if (this.kind === 'surface' && this.showField) this.dashes.draw(frame, dashTravel, dashFade);
     }, CFG.BACKGROUND, this.canvas.width, this.canvas.height);
 
     if (this.onFrame) this.onFrame();
