@@ -1,7 +1,8 @@
 // The 3D view: owns the WebGL context, the camera and everything that is drawn.
 
 import * as CFG from '../../config.js';
-import { createContext } from './gl.js';
+import { createContext, createTexture } from './gl.js';
+import { multiply } from '../math/mat4.js';
 import { OrbitCamera } from './camera.js';
 import { DepthPeeler } from './peel.js';
 import { colormapTexture } from './colormap.js';
@@ -147,11 +148,24 @@ export class Scene {
 
   render() {
     this.dirty = false;
-    const gl = this.gl, peeler = this.peeler;
+    const { canvas, peeler } = this;
     const { viewProj, eye } = this.camera.matrices(peeler.width / peeler.height);
-    const time = (performance.now() - this.start) / 1000;
+    this._peel(viewProj, eye, performance.now(), this.pixelScale);
+    peeler.composite(CFG.BACKGROUND, canvas.width, canvas.height);
+    if (this.onFrame) this.onFrame();
+  }
+
+  /**
+   * Draw the scene into the depth peeler's accumulation texture.
+   * @param time        performance.now() of the moment shown: where the dashes are
+   * @param pixelScale  pixels of the render target per CSS pixel: sets the width of the dashes and
+   *                    the size of the cloud's dots
+   */
+  _peel(viewProj, eye, time, pixelScale) {
+    const gl = this.gl, peeler = this.peeler;
+    const seconds = (time - this.start) / 1000;
     // dashes travel along B: towards increasing phi if B_phi > 0
-    const dashTravel = this.direction * time * CFG.DASH_SPEED;
+    const dashTravel = this.direction * seconds * CFG.DASH_SPEED;
     // The field lines begin and end in the plane phi = 0, where the dashes fade in and out. With
     // the cut-away that plane is in the middle of the removed wedge, and no fading is needed.
     const dashFade = this.cut > 0 && Number.isInteger(CFG.FIELD_LINE_TURNS) ? 0 : CFG.DASH_FADE;
@@ -160,7 +174,7 @@ export class Scene {
       colormap: this.colormap,
       fieldRange: this.fieldRange,
       opacity: CFG.SURFACE_OPACITY,
-      pixelScale: this.pixelScale,
+      pixelScale,
       majorRadius: this.majorRadius,
       sceneRadius: this.sceneRadius,
       layer: 0,
@@ -179,7 +193,7 @@ export class Scene {
       },
     };
 
-    peeler.render((layer, previousDepth) => {
+    peeler.peel((layer, previousDepth) => {
       frame.layer = layer;
       // in the first pass nothing is peeled; bind any depth texture so the sampler is valid
       frame.previousDepth = previousDepth;
@@ -187,8 +201,77 @@ export class Scene {
       this.surface.draw(frame);
       this.cloud.draw(frame);
       if (this.kind === 'surface' && this.showField) this.dashes.draw(frame, dashTravel, dashFade);
-    }, CFG.BACKGROUND, this.canvas.width, this.canvas.height);
+    });
+  }
 
-    if (this.onFrame) this.onFrame();
+  // ---- saving ------------------------------------------------------------------------------
+
+  /** What the view shows besides the surface: for the text entries of a saved image. */
+  describe() {
+    const { camera } = this;
+    return {
+      showField: this.showField, cut: this.cut,
+      azimuth: camera.azimuth, elevation: camera.elevation, distance: camera.distance,
+    };
+  }
+
+  /**
+   * The view as an image without the background, `scale` image pixels per CSS pixel, with the
+   * dashes where they were at `time` (performance.now()). Dash widths and dot sizes grow with the
+   * scale, so the image looks like the screen.
+   *
+   * The image is rendered in square tiles, each at twice its resolution and averaged down, so its
+   * size is not limited by the GPU. A tile is rendered with a border that is thrown away: WebGL
+   * drops a dot of the cloud whose centre is outside the render target, and the border holds the
+   * dots that reach into the tile from its neighbours.
+   *
+   * @param tilePx  size of the tiles in image pixels (smaller if the GPU needs it)
+   * @returns { width, height, data: Uint8Array, RGBA with premultiplied alpha, top row first }
+   */
+  exportImage(scale, time = performance.now(), tilePx = CFG.EXPORT_TILE_PX) {
+    const { gl, peeler } = this;
+    const SS = 2;                                    // render pixels per image pixel, each way
+    const width = Math.max(1, Math.round(this.canvas.clientWidth * scale));
+    const height = Math.max(1, Math.round(this.canvas.clientHeight * scale));
+    const border = Math.ceil(CFG.CLOUD_POINT_PX * scale) + 2;
+    const maxSize = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), ...gl.getParameter(gl.MAX_VIEWPORT_DIMS));
+    const tile = Math.max(64, Math.min(tilePx, Math.floor(maxSize / SS) - 2 * border));
+    const size = tile + 2 * border;                  // image pixels rendered per tile, with the border
+
+    const { viewProj, eye } = this.camera.matrices(width / height);
+    const target = createTexture(gl, { width: size, height: size, internalFormat: gl.RGBA8, format: gl.RGBA, type: gl.UNSIGNED_BYTE });
+    const framebuffer = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, target, 0);
+    const data = new Uint8Array(4 * width * height);
+    const pixels = new Uint8Array(4 * tile * tile);
+    try {
+      peeler.resize(SS * size, SS * size);
+      for (let top = 0; top < height; top += tile) {
+        for (let left = 0; left < width; left += tile) {
+          // the tile with its border, x0..x0+size and y0..y0+size in image pixels (y down), stretched
+          // to fill the render target: clip coordinates x -> sx (x - cx w), y -> sy (y - cy w)
+          const x0 = left - border, y0 = top - border;
+          const sx = width / size, sy = height / size;
+          const cx = (2 * x0 + size) / width - 1, cy = 1 - (2 * y0 + size) / height;
+          const stretch = new Float32Array([sx, 0, 0, 0, 0, sy, 0, 0, 0, 0, 1, 0, -cx * sx, -cy * sy, 0, 1]);
+          this._peel(multiply(stretch, viewProj), eye, time, SS * scale);
+          peeler.resolve(framebuffer, size, size);
+
+          // the tile without its border; WebGL counts rows from the bottom
+          const w = Math.min(tile, width - left), h = Math.min(tile, height - top);
+          gl.readPixels(border, size - border - h, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+          for (let r = 0; r < h; r++) {
+            data.set(pixels.subarray(4 * w * r, 4 * w * (r + 1)), 4 * ((top + h - 1 - r) * width + left));
+          }
+        }
+      }
+    } finally {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.deleteFramebuffer(framebuffer);
+      gl.deleteTexture(target);
+      this.resize();                                 // the render targets of the screen again
+    }
+    return { width, height, data };
   }
 }

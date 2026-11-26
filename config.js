@@ -72,3 +72,9 @@ export const FOV_DEG = 32;
 export const CAMERA_AZIMUTH_DEG = -5;       // looks into the cut-away, which is centred on phi = 0
 export const CAMERA_ELEVATION_DEG = 28;
 export const MAX_ELEVATION_DEG = 89;    // vertical drag stops just short of the poles
+
+// ---- Saving the view as a PNG -------------------------------------------------------------
+export const EXPORT_SCALE = 3;          // image pixels per CSS pixel: the image looks like the screen, only sharper
+export const EXPORT_MAX_PIXELS = 50e6;  // larger views are saved at a smaller scale
+export const EXPORT_MARGIN_PX = 8;      // transparent margin around the picture, in CSS pixels
+export const EXPORT_TILE_PX = 1024;     // the 3D view is rendered in tiles of this many image pixels square

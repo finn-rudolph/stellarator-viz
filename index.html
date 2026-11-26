@@ -117,6 +117,15 @@
       </div>
       <p class="note small">Each field line starts at a random point inside the last closed surface (uniform in
         toroidal flux) and leaves one dot every time it crosses the plane.</p>
+    </section>
+
+    <section id="section-display" hidden>
+      <h2>Display</h2>
+      <label class="switch">
+        <input id="show-axes" type="checkbox" checked>
+        <span class="track"></span>
+        <span>Show coordinate axes</span>
+      </label>
 
       <div class="colorbar">
         <div class="colorbar-head"><span class="label">Colour: where the field line starts</span></div>
@@ -145,6 +154,15 @@
         <div id="colorbar-gradient" class="gradient"></div>
         <div class="slider-ends"><span id="b-min">–</span><span id="b-max">–</span></div>
       </div>
+    </section>
+
+    <section id="export-section">
+      <h2>Export</h2>
+      <div class="actions">
+        <button id="export" type="button" disabled>Save PNG</button>
+        <span id="export-status" class="status"></span>
+      </div>
+      <p id="export-note" class="note small"></p>
     </section>
   </aside>
 

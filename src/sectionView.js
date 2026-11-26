@@ -30,7 +30,7 @@ export class SectionView {
     this.plot.setLines(this.store);
 
     this.active = false;
-    this.field = null;             // { id, spec, info }
+    this.field = null;             // { id, spec, name, info }
     this.settings = { phi: 0, lines: CFG.SECTION_LINES, turns: CFG.SECTION_TURNS };     // phi in degrees
     this.seed = CFG.SECTION_SEED;
     this.starts = null;            // { key, points: R, Z, radius per line, colors }
@@ -40,13 +40,18 @@ export class SectionView {
     this.job = 0;                  // number of the picture
     this.key = '';                 // what the picture shows: field, seed and plane
     this.fresh = false;            // a new picture has been asked for and its first dots have not arrived
+    this.picture = null;           // what the picture on screen shows: { field, phi, seed }, or null if there is none
   }
 
   // ---- what to show ------------------------------------------------------------------------
 
-  /** A new field has been accepted: info from Engine.setField(). */
-  setField(id, spec, info) {
-    this.field = { id, spec, info };
+  /**
+   * A new field has been accepted.
+   * @param name  name of the example, or null for an edited field
+   * @param info  from Engine.setField()
+   */
+  setField(id, spec, name, info) {
+    this.field = { id, spec, name, info };
     this._sync();
   }
 
@@ -56,6 +61,7 @@ export class SectionView {
     this.starts = null;
     this.key = '';
     this.fresh = false;
+    this.picture = null;
     this._stop();
     for (const line of this.store) if (line) line.count = 0;
     this.plot.setMark(null);
@@ -81,10 +87,15 @@ export class SectionView {
   }
 
   /** Other field lines: a new random set of start points. */
-  newPoints() {
-    this.seed = Math.floor(Math.random() * 2 ** 32);
+  newPoints() { this.setSeed(Math.floor(Math.random() * 2 ** 32)); }
+
+  /** The start points drawn with this seed (an integer from 0 to 2^32 - 1). */
+  setSeed(seed) {
+    this.seed = seed >>> 0;
     this._sync();
   }
+
+  setShowAxes(on) { this.plot.setShowAxes(on); }
 
   setActive(on) {
     if (on === this.active) return;
@@ -94,6 +105,29 @@ export class SectionView {
 
   /** The window or the page around the plot changed. */
   layout() { this.plot.resize(); }
+
+  // ---- saving ------------------------------------------------------------------------------
+
+  /** Crossings per line that are there now; the picture can be saved as it is at this moment. */
+  counts() { return Int32Array.from(this.store, line => line?.count || 0); }
+
+  /**
+   * The picture as a canvas, `scale` image pixels per CSS pixel (see SectionPlot.exportImage()).
+   * @param counts  from counts(): the picture as it was then
+   */
+  exportImage(scale, counts) { return this.plot.exportImage(scale, counts); }
+
+  /** What the picture shows, for the text entries of a saved image; null if there is no picture. */
+  describe(counts = this.counts()) {
+    if (!this.picture) return null;
+    const { shownLines, shownTurns } = this.plot;
+    let dots = 0;
+    for (let i = 0; i < shownLines; i++) dots += Math.min(counts[i] || 0, shownTurns);
+    return {
+      ...this.picture, lines: shownLines, turns: shownTurns, dots,
+      range: this.plot.range, mark: this.plot.mark, axes: this.plot.showAxes,
+    };
+  }
 
   // ---- working towards it ------------------------------------------------------------------
 
@@ -184,6 +218,7 @@ export class SectionView {
   /** The first dots of a new picture are here: take the old one away. */
   _begin() {
     this.fresh = false;
+    this.picture = { field: this.field, phi: this.settings.phi, seed: this.seed };
     const { info } = this.field;
     this.store.forEach((line, i) => {
       if (!line) return;

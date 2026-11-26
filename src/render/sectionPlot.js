@@ -6,8 +6,13 @@
 //   double click       back to the whole cross-section
 //
 // The dots are written straight into the pixels of the canvas (several hundred thousand of them
-// would be too slow as individual rectangles). The frame, the ticks and the mark of the magnetic
-// axis are drawn over them.
+// would be too slow as individual rectangles). The coordinate axes (frame, ticks, numbers and the
+// titles R and Z) and the mark of the magnetic axis are drawn over them. The axes can be switched
+// off; the dots then stay where they were, inside the frame that is no longer drawn.
+//
+// The same drawing makes the saved image, on a larger canvas of its own (exportImage()).
+
+import { cropCanvas, exportMargin, grow, opaqueBounds } from '../export.js';
 
 const MARGIN = { left: 76, right: 30, bottom: 78 };   // CSS pixels around the frame; the top margin comes from the page
 const FILL = 0.9;                                    // part of the frame the home view fills
@@ -58,6 +63,7 @@ export class SectionPlot {
     this.shownTurns = 0;
     this.frame = null;            // { rMin, rMax, zMin, zMax }: the region the home view shows
     this.mark = null;             // [R, Z] of the magnetic axis in this plane, or null
+    this.showAxes = true;         // frame, ticks, numbers and axis titles
 
     this.centre = [0, 0];         // the point (R, Z) in the middle of the frame
     this.scale = 1;               // CSS pixels per metre
@@ -65,9 +71,7 @@ export class SectionPlot {
     this.home = true;             // showing the home view: it then follows the frame and the window size
 
     this.box = { x: 0, y: 0, w: 1, h: 1 };     // the frame on the canvas, CSS pixels
-    this.dpr = 1;
-    this.image = null;
-    this.pixels = null;
+    this.screen = null;           // where the plot is drawn: see _target()
     this.replot = true;           // the dots have to be drawn again from the start
     this.requested = false;
 
@@ -105,9 +109,14 @@ export class SectionPlot {
   /** Where the magnetic axis crosses the plane; null for no mark. */
   setMark(mark) { this.mark = mark; this._request(); }
 
+  /** Frame, ticks, numbers and axis titles on or off; the dots stay where they are. */
+  setShowAxes(on) { this.showAxes = on; this._request(); }
+
   /** Line `index` has `count` new crossings, starting with its `from`-th. */
   add(index, from, count) {
-    if (!this.replot && index < this.shownLines) this._plot(this.lines[index], from, Math.min(from + count, this.shownTurns));
+    if (!this.replot && this.screen && index < this.shownLines) {
+      this._plot(this.screen, this.lines[index], from, Math.min(from + count, this.shownTurns));
+    }
     this._request();
   }
 
@@ -129,9 +138,7 @@ export class SectionPlot {
     const dpr = window.devicePixelRatio || 1;
     canvas.width = Math.round(w * dpr);
     canvas.height = Math.round(h * dpr);
-    this.dpr = canvas.width / w;
-    this.image = this.ctx.createImageData(canvas.width, canvas.height);
-    this.pixels = new Uint32Array(this.image.data.buffer);
+    this.screen = this._target(this.ctx, canvas.width / w);
     this._layout();
     if (this.home && this.frame) this._fit();
     this.invalidate();
@@ -154,6 +161,15 @@ export class SectionPlot {
     this.scale = this.homeScale;
   }
 
+  /** The part of the (R, Z) plane inside the frame, in metres. */
+  get range() {
+    const { box, centre, scale } = this;
+    return {
+      rMin: centre[0] - 0.5 * box.w / scale, rMax: centre[0] + 0.5 * box.w / scale,
+      zMin: centre[1] - 0.5 * box.h / scale, zMax: centre[1] + 0.5 * box.h / scale,
+    };
+  }
+
   // ---- drawing -----------------------------------------------------------------------------
 
   _request() {
@@ -162,26 +178,43 @@ export class SectionPlot {
     requestAnimationFrame(() => { this.requested = false; this._draw(); });
   }
 
-  _draw() {
-    if (!this.image) return;
-    if (this.replot) {
-      this.replot = false;
-      this.pixels.fill(0);
-      const n = Math.min(this.shownLines, this.lines.length);
-      for (let i = 0; i < n; i++) {
-        const line = this.lines[i];
-        if (line) this._plot(line, 0, Math.min(line.count, this.shownTurns));
-      }
-    }
-    this.ctx.putImageData(this.image, 0, 0);
-    this._decorate();
+  /**
+   * Somewhere to draw the plot: a 2D context, `dpr` of its pixels per CSS pixel of the layout, the
+   * width of the frame and the ticks in its pixels, and an image of the same size for the dots
+   * (pixels: one Uint32 per pixel).
+   */
+  _target(ctx, dpr, line = 1) {
+    const { width, height } = ctx.canvas;
+    const image = ctx.createImageData(width, height);
+    return { ctx, dpr, line, width, height, image, pixels: new Uint32Array(image.data.buffer) };
   }
 
-  /** Write the dots of crossings from..to of a line into the pixels. */
-  _plot(line, from, to) {
+  _draw() {
+    const target = this.screen;
+    if (!target) return;
+    if (this.replot) {
+      this.replot = false;
+      target.pixels.fill(0);
+      this._plotAll(target);
+    }
+    target.ctx.putImageData(target.image, 0, 0);
+    this._decorate(target);
+  }
+
+  /** All dots that are shown; of line i at most counts[i] (default: all that are there). */
+  _plotAll(target, counts = null) {
+    const n = Math.min(this.shownLines, this.lines.length);
+    for (let i = 0; i < n; i++) {
+      const line = this.lines[i];
+      if (line) this._plot(target, line, 0, Math.min(counts ? counts[i] : line.count, line.count, this.shownTurns));
+    }
+  }
+
+  /** Write the dots of crossings from..to of a line into the pixels of a target. */
+  _plot(target, line, from, to) {
     if (!line || !this.frame) return;
-    const { pixels, dpr, box } = this;
-    const width = this.canvas.width;
+    const { pixels, dpr, width } = target;
+    const { box } = this;
     const { points, color } = line;
     const size = Math.max(1, Math.round(this.dotPx * dpr));
     const s = this.scale * dpr;
@@ -200,23 +233,26 @@ export class SectionPlot {
     }
   }
 
-  /** Frame, ticks, axis titles and the mark of the magnetic axis, over the dots. */
-  _decorate() {
-    const { ctx, box, dpr, colors } = this;
+  /** The coordinate axes (if they are shown) and the mark of the magnetic axis, over the dots. */
+  _decorate(target) {
+    const { ctx, dpr, line } = target;
+    const { box, colors } = this;
     ctx.save();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const crisp = v => Math.round(v * dpr) / dpr + 0.5 / dpr;      // centre of a device pixel
+    // lines that cover whole pixels: an odd width centred on a pixel, an even one on a pixel edge
+    const crisp = v => (Math.round(v * dpr) + 0.5 * (line % 2)) / dpr;
     const left = crisp(box.x), right = crisp(box.x + box.w), top = crisp(box.y), bottom = crisp(box.y + box.h);
+    const toX = R => box.x + 0.5 * box.w + (R - this.centre[0]) * this.scale;
+    const toY = Z => box.y + 0.5 * box.h - (Z - this.centre[1]) * this.scale;
 
-    ctx.lineWidth = 1 / dpr;
-    ctx.strokeStyle = colors.line;
-    ctx.strokeRect(left, top, right - left, bottom - top);
+    if (this.showAxes) {
+      ctx.lineWidth = line / dpr;
+      ctx.strokeStyle = colors.line;
+      ctx.strokeRect(left, top, right - left, bottom - top);
+    }
 
-    if (this.frame) {
-      const toX = R => box.x + 0.5 * box.w + (R - this.centre[0]) * this.scale;
-      const toY = Z => box.y + 0.5 * box.h - (Z - this.centre[1]) * this.scale;
-      const rLo = this.centre[0] - 0.5 * box.w / this.scale, rHi = this.centre[0] + 0.5 * box.w / this.scale;
-      const zLo = this.centre[1] - 0.5 * box.h / this.scale, zHi = this.centre[1] + 0.5 * box.h / this.scale;
+    if (this.frame && this.showAxes) {
+      const { rMin: rLo, rMax: rHi, zMin: zLo, zMax: zHi } = this.range;
 
       ctx.fillStyle = colors.muted;
       ctx.font = `500 11.5px ${FONT}`;
@@ -253,20 +289,55 @@ export class SectionPlot {
       };
       title('R', box.x + 0.5 * box.w, box.y + box.h + 38, 0);
       title('Z', box.x - 56, box.y + 0.5 * box.h, -0.5 * Math.PI);
+    }
 
-      if (this.mark) {
-        const x = toX(this.mark[0]), y = toY(this.mark[1]);
-        if (x > box.x + 6 && x < box.x + box.w - 6 && y > box.y + 6 && y < box.y + box.h - 6) {
-          ctx.strokeStyle = colors.ink;
-          ctx.lineWidth = 1.5;
-          ctx.beginPath();
-          ctx.moveTo(x - 5, y); ctx.lineTo(x + 5, y);
-          ctx.moveTo(x, y - 5); ctx.lineTo(x, y + 5);
-          ctx.stroke();
-        }
+    if (this.frame && this.mark) {
+      const x = toX(this.mark[0]), y = toY(this.mark[1]);
+      if (x > box.x + 6 && x < box.x + box.w - 6 && y > box.y + 6 && y < box.y + box.h - 6) {
+        ctx.strokeStyle = colors.ink;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(x - 5, y); ctx.lineTo(x + 5, y);
+        ctx.moveTo(x, y - 5); ctx.lineTo(x, y + 5);
+        ctx.stroke();
       }
     }
     ctx.restore();
+  }
+
+  // ---- saving ------------------------------------------------------------------------------
+
+  /**
+   * The plot as an image with a transparent background, `scale` image pixels per CSS pixel: the
+   * frame with its numbers and titles and a small margin, or without the axes the inside of the
+   * frame alone. Dots, lines and text grow with the scale, so the image looks like the screen.
+   * @param counts  crossings per line to include (default: all that are there)
+   * @returns a canvas
+   */
+  exportImage(scale, counts = null) {
+    const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(w * scale));
+    canvas.height = Math.max(1, Math.round(h * scale));
+    // the frame one CSS pixel wide, as on a screen without high resolution: a line of one image
+    // pixel would be very thin in print
+    const dpr = canvas.width / w;
+    const target = this._target(canvas.getContext('2d'), dpr, Math.max(1, Math.round(dpr)));
+    this._plotAll(target, counts);
+    target.ctx.putImageData(target.image, 0, 0);
+    this._decorate(target);
+
+    const { box } = this;
+    let rect;
+    if (this.showAxes) {
+      const bounds = opaqueBounds(target.ctx.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height);
+      rect = grow(bounds, exportMargin(dpr), canvas.width, canvas.height);
+    } else {
+      // the pixels the dots may cover (see _plot)
+      const x = Math.ceil(box.x * dpr), y = Math.ceil(box.y * dpr);
+      rect = { x, y, width: Math.floor((box.x + box.w) * dpr) - x, height: Math.floor((box.y + box.h) * dpr) - y };
+    }
+    return cropCanvas(canvas, rect);
   }
 
   // ---- moving and zooming ------------------------------------------------------------------

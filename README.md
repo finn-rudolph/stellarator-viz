@@ -21,7 +21,8 @@ is the only way out then.
 
 Optional URL parameters: `?preset=l2|l3|dommaschk|tokamak|islands|closed|sheared`, `&coords=cyl|cart`,
 `&psi=0..1` (fraction of the largest ψ), `&cut=<degrees>`, `&field=0`; for the Poincaré section
-`&view=2d`, `&phi=<degrees>`, `&lines=<number>`, `&turns=<number>`.
+`&view=2d`, `&phi=<degrees>`, `&lines=<number>`, `&turns=<number>`, `&seed=<number>` (the random seed of
+the start points, as stored in a saved image), `&axes=0`.
 
 ## Using it
 
@@ -95,9 +96,31 @@ dots. A cross marks the magnetic axis.
 - "Field lines" and "Turns per field line" set how many lines and how many dots per line. More of
   either continues the picture, fewer hides part of it.
 - "New points" draws other field lines. Without it the lines are the same on every visit.
+- "Show coordinate axes" switches the frame, the ticks, the numbers and the axis titles on and off.
+  The dots stay where they are, inside the frame that is no longer drawn.
+
+**Saving the view.** "Save PNG", at the bottom of the panel, saves the view that is shown as a PNG
+image with a transparent background, three times the size on screen. Dots, lines and text grow with
+it, so the image looks like the screen, only sharper.
+
+- The 3D view is cropped to the surface (or cloud) and the magnetic axis, with a small margin, and
+  shows the dashes where they were at the click. It can be saved once the view shows the field in
+  the panel: from Apply until the new surface arrives it is not. The surface is 80 % opaque, so on a
+  white page it looks lighter than on the beige background.
+- The 2D view is cropped to the frame with its numbers and titles, or without the axes to the inside
+  of the frame. It is saved with the dots that are there at the click, even while more are on their
+  way.
+
+Chrome asks where to save and suggests `magnetic-field.png` or `poincare-plot.png`; other browsers
+download the file under that name. The settings of the picture are stored in the file as text
+entries, which do not change the image: the field (example, coordinates, formulas, definitions,
+parameters, the settings under "Advanced", the magnetic axis and the last closed surface), and for
+the 3D view ψ, ι, the field lines, the cut-away and the camera, for the 2D view φ, field lines,
+turns, dots, random seed, the range of R and Z shown and the axes. `exiftool poincare-plot.png` lists
+them. Programs that write a new file (image editors, PDF) usually leave them out.
 
 Settings that are not in the panel (number of field lines in 3D, dash lengths, surface opacity, mesh
-resolution, colours, tolerances, …) are constants in [`config.js`](config.js).
+resolution, colours, tolerances, size of saved images, …) are constants in [`config.js`](config.js).
 
 ## How it works
 
@@ -123,6 +146,11 @@ resolution, colours, tolerances, …) are constants in [`config.js`](config.js).
    that flux, so the lines are spread the same way in every other plane. Each line is followed
    from φ = 0 to the plane and then once around per dot.
 
+8. **Saving** (`src/export.js`). The 3D view is rendered again, without the background, in tiles of
+   1024 × 1024 image pixels, each at twice that resolution and averaged down, so the size of the image
+   is not limited by the GPU. The 2D view is drawn again on a canvas of the size of the image. The
+   browser encodes the PNG, and the text entries are added as iTXt chunks after its header.
+
 Steps 1–5 run in a Web Worker (`src/compute/worker.js` around `engine.js`). The field lines of the
 Poincaré section are followed by up to four more workers (`sectionWorker.js`), a few turns of
 every line at a time, so the 3D view never waits for them and the picture fills in evenly.
@@ -136,6 +164,7 @@ config.js                  constants that are set in source only
 src/main.js                connects panel, worker and the two views
 src/sectionView.js         the 2D view: start points, workers, stored dots
 src/presets.js             the built-in example fields
+src/export.js              saving the view as a PNG: cropping, text entries, save dialog
 src/ui/                    control panel, colour bar
 src/math/                  formula parser, symbolic derivatives, compiler, special functions, matrices,
                            random numbers
@@ -156,7 +185,7 @@ They cover the formula language and its derivatives, the Dommaschk functions (La
 the example fields (divergence-free; vacuum fields curl-free; both coordinate systems agree), the
 whole computation against the Solov'ev tokamak, for which the axis, ι on the axis and ψ are known
 in closed form, the Poincaré section (start points uniform in ψ; every dot of a line on its flux
-surface), and the random dash patterns.
+surface), the random dash patterns, and the text entries of saved images.
 
 ## Accuracy and limits
 

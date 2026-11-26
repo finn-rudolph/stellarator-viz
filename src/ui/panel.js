@@ -1,11 +1,13 @@
 // The control panel on the right: field input and parameters, and below them the controls of the
-// view that is shown: psi slider and display options for the 3D view, plane, number of field lines
-// and turns for the Poincare section.
+// view that is shown: psi slider and display options for the 3D view, plane, number of field lines,
+// turns and display options for the Poincare section. At the bottom, for both views: save as PNG.
 //
 // The panel owns what the user has typed. Each coordinate system and each input mode keeps its
 // own formulas, so switching back and forth loses nothing.
 
-import { CUTAWAY_DEFAULT_DEG, SECTION_LINES, SECTION_LINES_MAX, SECTION_TURNS, SECTION_TURNS_MAX } from '../../config.js';
+import {
+  CUTAWAY_DEFAULT_DEG, EXPORT_SCALE, SECTION_LINES, SECTION_LINES_MAX, SECTION_TURNS, SECTION_TURNS_MAX,
+} from '../../config.js';
 import { analyze, COORDS, MODES } from '../field/field.js';
 import { PRESETS } from '../presets.js';
 import { setupColorbar, setupSectionLegend, updateColorbar } from './colorbar.js';
@@ -75,7 +77,7 @@ function setFill(input) {
 export class Panel {
   /**
    * @param handlers { onField(spec), onPsi(fraction), onShowField(on), onCutaway(degrees),
-   *                   onSection({ phi (degrees), lines, turns }), onNewPoints() }
+   *                   onSection({ phi (degrees), lines, turns }), onNewPoints(), onShowAxes(on), onExport() }
    */
   constructor(handlers) {
     this.handlers = handlers;
@@ -154,8 +156,14 @@ export class Panel {
       $(id).addEventListener('input', () => { this._showSection(); this.handlers.onSection(this.section); });
     }
     $('new-points').addEventListener('click', () => this.handlers.onNewPoints());
+    $('show-axes').addEventListener('change', e => this.handlers.onShowAxes(e.target.checked));
     setupSectionLegend($('section-gradient'));
     this.setSection({ phi: 0, lines: SECTION_LINES, turns: SECTION_TURNS });
+
+    // export
+    $('export').addEventListener('click', () => this.handlers.onExport());
+    $('export-note').textContent = `Transparent background, ${EXPORT_SCALE} times the size on screen. ` +
+      'The settings of the picture are stored in the file.';
   }
 
   // ---- field input -----------------------------------------------------------------------
@@ -448,7 +456,7 @@ export class Panel {
   /** Show the controls of the 3D view ('3d') or of the Poincare section ('2d'). */
   setView(view) {
     $('surface-section').hidden = $('display-section').hidden = view !== '3d';
-    $('section-controls').hidden = view !== '2d';
+    $('section-controls').hidden = $('section-display').hidden = view !== '2d';
   }
 
   // ---- Poincare section ------------------------------------------------------------------
@@ -483,5 +491,19 @@ export class Panel {
     $('cutaway').checked = degrees > 0;
     if (degrees > 0) $('cut-angle').value = degrees;
     $('cutaway').dispatchEvent(new Event('change'));
+  }
+
+  setShowAxes(on) { $('show-axes').checked = on; }
+
+  // ---- export ----------------------------------------------------------------------------
+
+  setExportEnabled(on) { $('export').disabled = !on; }
+
+  /** @param state '' | 'busy' (spinner) | 'failed' (in the colour of errors) */
+  setExportStatus(text, state = '') {
+    const status = $('export-status');
+    status.textContent = text;
+    status.classList.toggle('busy', state === 'busy');
+    status.classList.toggle('failed', state === 'failed');
   }
 }
