@@ -21,8 +21,9 @@ is the only way out then.
 
 Optional URL parameters: `?preset=l2|l3|dommaschk|tokamak|islands|closed|sheared|perturbed`, `&coords=cyl|cart`,
 `&psi=0..1` (fraction of the largest ψ), `&cut=<degrees>`, `&field=0`; for the Poincaré section
-`&view=2d`, `&phi=<degrees>`, `&lines=<number>`, `&turns=<number>`, `&seed=<number>` (the random seed of
-the start points, as stored in a saved image), `&axes=0`.
+`&view=2d`, `&phi=<degrees>`, `&psimax=0..2` (multiple of the ψ of the last closed surface),
+`&lines=<number>`, `&turns=<number>`, `&seed=<number>` (the random seed of the start points, as stored
+in a saved image), `&axes=0`.
 
 ## Using it
 
@@ -87,10 +88,22 @@ wherever one crosses the plane φ = const, in the (R, Z) plane with equal scales
 up as closed curves, island chains as chains of small closed curves, chaotic regions as scattered
 dots. A cross marks the magnetic axis.
 
-- The field lines start at random points inside the last closed surface, uniform in toroidal flux.
-  That is ψ uniform at random with a random place on the surface, and it hits islands in proportion
-  to their size. Each line has one colour, from the magnetic axis (dark) outwards (light), so that
-  neighbouring lines can be told apart.
+- The field lines start at random points with ψ up to ψ_max, uniform in toroidal flux. That is ψ
+  uniform at random with a random place on the surface, and it hits islands in proportion to their
+  size. Each line has one colour, by the ψ it starts at, so that neighbouring lines can be told
+  apart: inside the last closed surface from the magnetic axis (dark) outwards (light), outside it
+  in warm greys, again from dark to light.
+- ψ_max runs from the magnetic axis to twice the ψ of the last closed surface. By default it is at
+  the last closed surface, which is marked on the slider, and it snaps back there when dragged close
+  (the arrow keys step past it). Beyond it the view shows what lies outside: island chains, the
+  chaotic edge, and field lines that leave. Outside the last closed surface there are no flux
+  surfaces to label, so there ψ is the flux through the cross-section of the last closed surface at
+  φ = 0, scaled up about the magnetic axis until it passes through the point. If the scaled
+  cross-section would leave the region where field lines can be followed (or come close to R = 0),
+  ψ_max stops short of twice. "Field lines" is the total, inside and outside, and the home view grows
+  with the region the lines start from.
+- A field line that leaves the region where it can be followed (a box several times the scan limit
+  around the axis) gets no more dots; the status next to "New points" counts these escaped lines.
 - φ sets the plane. The lines stay the same ones, with the same colours; moving the slider follows
   them again, and the picture builds up within a second or two.
 - "Field lines" and "Turns per field line" set how many lines and how many dots per line. More of
@@ -115,8 +128,8 @@ Chrome asks where to save and suggests `magnetic-field.png` or `poincare-plot.pn
 download the file under that name. The settings of the picture are stored in the file as text
 entries, which do not change the image: the field (example, coordinates, formulas, definitions,
 parameters, the settings under "Advanced", the magnetic axis and the last closed surface), and for
-the 3D view ψ, ι, the field lines, the cut-away and the camera, for the 2D view φ, field lines,
-turns, dots, random seed, the range of R and Z shown and the axes. `exiftool poincare-plot.png` lists
+the 3D view ψ, ι, the field lines, the cut-away and the camera, for the 2D view φ, ψ_max, field
+lines (and how many escaped), turns, dots, random seed, the range of R and Z shown and the axes. `exiftool poincare-plot.png` lists
 them. Programs that write a new file (image editors, PDF) usually leave them out.
 
 Settings that are not in the panel (number of field lines in 3D, dash lengths, surface opacity, mesh
@@ -140,11 +153,15 @@ resolution, colours, tolerances, size of saved images, …) are constants in [`c
 6. **Rendering** (`src/render`). WebGL2 with depth peeling for correct transparency, rendered at
    twice the resolution and averaged down.
 
-7. **Poincaré section** (`src/compute/section.js`, `src/sectionView.js`). Start points are drawn
-   inside the cross-section of the last closed surface at φ = 0 by rejection, with a probability
-   proportional to B_φ, which makes them uniform in toroidal flux. The flow of the field conserves
-   that flux, so the lines are spread the same way in every other plane. Each line is followed
-   from φ = 0 to the plane and then once around per dot.
+7. **Poincaré section** (`src/compute/section.js`, `src/sectionView.js`). ψ is known everywhere in
+   the plane φ = 0: inside the last closed surface it is interpolated between the cross-sections of
+   the surfaces the scan found (along each ray from the axis, √ψ linear in the distance), outside it
+   comes from a table of the flux through the scaled cross-section. Start points are drawn where
+   ψ ≤ ψ_max by rejection, with a probability proportional to B_φ, which makes them uniform in
+   toroidal flux. They are always drawn from the box of the largest region, so that the same seed
+   tries the same points whatever ψ_max is. The flow of the field conserves that flux, so the lines
+   are spread the same way in every other plane. Each line is followed from φ = 0 to the plane and
+   then once around per dot.
 
 8. **Saving** (`src/export.js`). The 3D view is rendered again, without the background, in tiles of
    1024 × 1024 image pixels, each at twice that resolution and averaged down, so the size of the image
@@ -184,13 +201,16 @@ node --test tests/*.test.js
 They cover the formula language and its derivatives, the Dommaschk functions (Laplace's equation),
 the example fields (divergence-free; vacuum fields curl-free; both coordinate systems agree), the
 whole computation against the Solov'ev tokamak, for which the axis, ι on the axis and ψ are known
-in closed form, the Poincaré section (start points uniform in ψ; every dot of a line on its flux
-surface), the random dash patterns, and the text entries of saved images.
+in closed form, the Poincaré section (start points uniform in ψ, also beyond the last closed
+surface, where ψ is checked against the exact flux through the scaled cross-section; a larger ψ_max
+keeps the start points of a smaller one; every dot of a line on its flux surface), the random dash patterns, and the text entries of saved images.
 
 ## Accuracy and limits
 
 - ψ is accurate to about 1 part in 10⁴, ι to about 1 part in 10⁶; mesh points lie on the true
-  surface to a few parts in 10⁴ of the minor radius.
+  surface to a few parts in 10⁴ of the minor radius. The ψ of the start points of the Poincaré
+  section (and so ψ_max and the colours of the lines) is interpolated between surfaces, to a few
+  parts in 10³ of the ψ of the last closed surface.
 - A surface whose ι is very close to a rational number with a small denominator needs many turns
   before one field line covers it; the page follows a line for up to 3200 turns and otherwise shows
   the Poincaré cloud. Exactly rational surfaces (closed field lines) are shown as a cloud, except

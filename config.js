@@ -39,12 +39,17 @@ export const SECTION_LINES = 40;        // field lines when the page opens (slid
 export const SECTION_LINES_MAX = 200;
 export const SECTION_TURNS = 600;       // crossings of the plane per field line when the page opens
 export const SECTION_TURNS_MAX = 3000;
-export const SECTION_PSI_MIN = 0.01;    // no field lines start inside this fraction of the largest psi
+export const SECTION_PSI_MIN = 0.01;    // no field lines start inside this fraction of psi_max (or of the psi of the
+                                        // last closed surface, if psi_max is larger)
+export const SECTION_PSI_LIMIT = 2;     // psi_max goes up to this multiple of the psi of the last closed surface
+export const SECTION_SNAP = 0.02;       // psi_max snaps to the last closed surface within this part of the slider
 export const SECTION_SEED = 20261115;   // fixed seed: the same field lines on every visit ("New points" draws others)
 export const SECTION_RTOL = 1e-9;       // relative tolerance of the integrator for these lines
 export const SECTION_DOT_PX = 1.5;      // dot size in CSS pixels
 export const SECTION_COLOR_RANGE = [0, 0.85];   // the part of matplotlib's "viridis" that is used, from the axis
-                                                // outwards; its yellow end is too faint on the background
+                                                // to the last closed surface; its yellow end is too faint on the background
+export const SECTION_OUTSIDE_COLORS = ['4a3f37', 'a8998a'];   // warm greys for lines that start outside the last
+                                                              // closed surface, from there to SECTION_PSI_LIMIT
 export const SECTION_WORKERS = 4;       // at most this many workers follow the lines side by side
 
 // ---- Field-line tracing ------------------------------------------------------------------

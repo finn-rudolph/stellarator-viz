@@ -1,57 +1,64 @@
 // The 2D view: a Poincare section. It chooses the field lines, has them followed by a few
 // workers, keeps their crossings of the plane and plots them.
 //
-//   field, seed                     ->  start points (asked from the computation worker, which
-//                                       knows the last closed surface)
+//   field, seed, psi_max            ->  start points (asked from the computation worker, which
+//                                       knows where psi is what)
 //   start points, phi, lines, turns ->  a target for the section workers
 //   crossings from the workers      ->  the plot
 //
-// A new field, new start points or another plane give a new picture; the old one stays on screen
-// until the first dots of the new one arrive. More lines or more turns continue the picture.
-// Nothing is computed while the view is hidden.
+// A new field, new start points (other seed or psi_max) or another plane give a new picture; the
+// old one stays on screen until the first dots of the new one arrive. More lines or more turns
+// continue the picture. Nothing is computed while the view is hidden.
 
 import * as CFG from '../config.js';
 import { axisAt } from './compute/axis.js';
-import { colorAt, VIRIDIS } from './render/colormap.js';
+import { startColor } from './render/colormap.js';
 import { SectionPlot, pixel } from './render/sectionPlot.js';
 
 export class SectionView {
   /**
    * @param canvas
-   * @param hooks { requestStartPoints(seed)       ask for CFG.SECTION_LINES_MAX start points; answer with setStartPoints()
-   *                onStatus({ dots, fraction })   dots on screen; fraction done, or null when nothing is running
+   * @param hooks { requestStartPoints(seed, psiMax)   ask for CFG.SECTION_LINES_MAX start points with psi up to
+   *                                                 psiMax times that of the last closed surface; answer
+   *                                                 with setStartPoints()
+   *                onStatus({ dots, escaped, fraction })   dots on screen, lines that escaped before their last
+   *                                                 dot; fraction done, or null when nothing is running
    *                onError(message)
    *                topInset()                     CSS pixels to keep free above the plot }
    */
   constructor(canvas, hooks) {
     this.hooks = hooks;
     this.plot = new SectionPlot(canvas, { dotPx: CFG.SECTION_DOT_PX, topInset: hooks.topInset });
-    this.store = [];               // per line: { points: Float64Array (R, Z in turn), count, color }
+    this.store = [];               // per line: { points: Float64Array (R, Z in turn), count, color, lost }
     this.plot.setLines(this.store);
 
     this.active = false;
     this.field = null;             // { id, spec, name, info }
-    this.settings = { phi: 0, lines: CFG.SECTION_LINES, turns: CFG.SECTION_TURNS };     // phi in degrees
+    // phi in degrees; psiMax as a multiple of the psi of the last closed surface
+    this.settings = { phi: 0, lines: CFG.SECTION_LINES, turns: CFG.SECTION_TURNS, psiMax: 1 };
     this.seed = CFG.SECTION_SEED;
-    this.starts = null;            // { key, points: R, Z, radius per line, colors }
-    this.asked = '';               // key of the start points that have been asked for
+    this.starts = null;            // { key, points: R, Z, psi per line, colors, scale }
+    this.asking = '';              // key of the start points that have been asked for and not answered yet
     this.workers = [];
     this.busy = new Set();         // workers that have not reached the current target
     this.job = 0;                  // number of the picture
     this.key = '';                 // what the picture shows: field, seed and plane
     this.fresh = false;            // a new picture has been asked for and its first dots have not arrived
-    this.picture = null;           // what the picture on screen shows: { field, phi, seed }, or null if there is none
+    this.picture = null;           // what the picture on screen shows: { field, phi, seed, psiMax }, or null if there is none
   }
 
   // ---- what to show ------------------------------------------------------------------------
 
   /**
    * A new field has been accepted.
-   * @param name  name of the example, or null for an edited field
-   * @param info  from Engine.setField()
+   * @param name      name of the example, or null for an edited field
+   * @param info      from Engine.setField()
+   * @param settings  any of the settings of set() that change with it
    */
-  setField(id, spec, name, info) {
+  setField(id, spec, name, info, settings = {}) {
     this.field = { id, spec, name, info };
+    Object.assign(this.settings, settings);
+    this.asking = '';              // an answer for the previous field does not come through
     this._sync();
   }
 
@@ -59,6 +66,7 @@ export class SectionView {
   clear() {
     this.field = null;
     this.starts = null;
+    this.asking = '';
     this.key = '';
     this.fresh = false;
     this.picture = null;
@@ -69,18 +77,24 @@ export class SectionView {
     this._report();
   }
 
-  /** Answer to hooks.requestStartPoints(). */
-  setStartPoints(fieldId, seed, points) {
-    const key = `${fieldId}/${seed}`;
-    if (!this.field || key !== `${this.field.id}/${this.seed}`) return;        // overtaken
-    const [lo, hi] = CFG.SECTION_COLOR_RANGE;
+  /**
+   * Answer to hooks.requestStartPoints().
+   * @param scale  size of the region of the points, in sizes of the last closed surface (at least 1)
+   */
+  setStartPoints(fieldId, seed, psiMax, points, scale) {
+    const key = `${fieldId}/${seed}/${psiMax}`;
+    if (key === this.asking) this.asking = '';
+    if (!this.field || key !== this._startsKey()) { this._sync(); return; }       // overtaken: ask again
     const colors = new Uint32Array(points.length / 3);
-    for (let i = 0; i < colors.length; i++) colors[i] = pixel(colorAt(lo + (hi - lo) * points[3 * i + 2], VIRIDIS));
-    this.starts = { key, points, colors };
+    for (let i = 0; i < colors.length; i++) colors[i] = pixel(startColor(points[3 * i + 2]));
+    this.starts = { key, points, colors, scale };
     this._sync();
   }
 
-  /** @param settings any of { phi (degrees), lines, turns } */
+  /** Something went wrong with the start points that were asked for: the next _sync() asks again. */
+  startPointsFailed() { this.asking = ''; }
+
+  /** @param settings any of { phi (degrees), lines, turns, psiMax (multiple of the last closed surface's psi) } */
   set(settings) {
     Object.assign(this.settings, settings);
     this._sync();
@@ -124,7 +138,7 @@ export class SectionView {
     let dots = 0;
     for (let i = 0; i < shownLines; i++) dots += Math.min(counts[i] || 0, shownTurns);
     return {
-      ...this.picture, lines: shownLines, turns: shownTurns, dots,
+      ...this.picture, lines: shownLines, turns: shownTurns, dots, escaped: this._escaped(counts),
       range: this.plot.range, mark: this.plot.mark, axes: this.plot.showAxes,
     };
   }
@@ -133,11 +147,13 @@ export class SectionView {
 
   get lineCount() { return this.starts ? Math.min(this.settings.lines, this.starts.points.length / 3) : 0; }
 
+  _startsKey() { return `${this.field.id}/${this.seed}/${this.settings.psiMax}`; }
+
   /** Bring start points and workers in line with the field and the settings. */
   _sync() {
     if (!this.active || !this.field) return;
     const { field, settings } = this;
-    const startsKey = `${field.id}/${this.seed}`;
+    const startsKey = this._startsKey();
 
     // another field, other start points or another plane: a new picture. What the workers still
     // send for the old one is ignored from here on.
@@ -149,7 +165,8 @@ export class SectionView {
       this._stop();
     }
     if (!this.starts || this.starts.key !== startsKey) {
-      if (this.asked !== startsKey) { this.asked = startsKey; this.hooks.requestStartPoints(this.seed); }
+      // one request at a time: while the slider moves, the worker answers the latest value next
+      if (!this.asking) { this.asking = startsKey; this.hooks.requestStartPoints(this.seed, settings.psiMax); }
       this._report();
       return;
     }
@@ -203,43 +220,72 @@ export class SectionView {
 
     if (this.fresh) this._begin();
     const capacity = 2 * CFG.SECTION_TURNS_MAX;
+    const line = index => (this.store[index] ||= {
+      points: new Float64Array(capacity), count: 0, color: this.starts.colors[index], lost: false,
+    });
     let o = 0;
     msg.index.forEach((index, k) => {
       const from = msg.from[k], count = msg.count[k];
-      const line = this.store[index] ||= { points: new Float64Array(capacity), count: 0, color: this.starts.colors[index] };
-      line.points.set(msg.points.subarray(o, o + 2 * count), 2 * from);
-      line.count = from + count;
+      const l = line(index);
+      l.points.set(msg.points.subarray(o, o + 2 * count), 2 * from);
+      l.count = from + count;
       o += 2 * count;
       this.plot.add(index, from, count);
     });
+    for (const index of msg.lost) line(index).lost = true;
     this._report();
   }
 
   /** The first dots of a new picture are here: take the old one away. */
   _begin() {
     this.fresh = false;
-    this.picture = { field: this.field, phi: this.settings.phi, seed: this.seed };
+    this.picture = { field: this.field, phi: this.settings.phi, seed: this.seed, psiMax: this.settings.psiMax };
     const { info } = this.field;
     this.store.forEach((line, i) => {
       if (!line) return;
       line.count = 0;
+      line.lost = false;
       line.color = this.starts.colors[i];
     });
     const mark = new Float64Array(2);
     axisAt(info.section.axis, this.settings.phi * Math.PI / 180, mark);
-    this.plot.setFrame(info.section.frame);
+    // the home view shows the last closed surface, or the region of the start points if that is larger
+    const f = info.section.frame, k = Math.max(1, this.starts.scale);
+    const rC = 0.5 * (f.rMin + f.rMax), zC = 0.5 * (f.zMin + f.zMax);
+    this.plot.setFrame({
+      rMin: rC + k * (f.rMin - rC), rMax: rC + k * (f.rMax - rC), zMin: zC + k * (f.zMin - zC), zMax: zC + k * (f.zMax - zC),
+    });
     this.plot.setMark([mark[0], mark[1]]);
     this.plot.show(this.lineCount, this.settings.turns);
     this.plot.invalidate();
   }
 
+  /** Lines on screen that escaped before they had all their crossings on screen. */
+  _escaped(counts = null) {
+    const { shownLines, shownTurns } = this.plot;
+    let escaped = 0;
+    for (let i = 0; i < shownLines; i++) {
+      const line = this.store[i];
+      if (line?.lost && (counts ? counts[i] : line.count) < shownTurns) escaped++;
+    }
+    return escaped;
+  }
+
   _report() {
     // the dots on screen; while a new picture has not started these are still the old ones
     const { shownLines, shownTurns } = this.plot;
-    let dots = 0;
-    for (let i = 0; i < shownLines; i++) dots += Math.min(this.store[i]?.count || 0, shownTurns);
+    let dots = 0, done = 0;
+    for (let i = 0; i < shownLines; i++) {
+      const line = this.store[i];
+      const count = Math.min(line?.count || 0, shownTurns);
+      dots += count;
+      done += line?.lost ? shownTurns : count;            // an escaped line is finished
+    }
     const working = this.active && this.field && (this.fresh || this.busy.size > 0);
     const total = this.lineCount * this.settings.turns;
-    this.hooks.onStatus({ dots, fraction: working ? (this.fresh || !total ? 0 : dots / total) : null });
+    this.hooks.onStatus({
+      dots, escaped: this._escaped(),
+      fraction: working ? (this.fresh || !total ? 0 : Math.min(done / total, 1)) : null,
+    });
   }
 }

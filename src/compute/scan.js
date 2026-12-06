@@ -275,7 +275,7 @@ function closedLineSurface(ctx, s) {
   const psi = fluxLabel(ctx.field.B, ring, RING, axis.R, axis.Z);
   // the line winds around the axis a whole number of times per turn
   const iota = Math.round((orbit.wind[orbit.turns] - orbit.wind[0]) / (TWO_PI * orbit.turns));
-  return { s, kind: 'surface', iota, psi, turns: 1, orbit: null, cls: null, ring, reason: '' };
+  return { s, kind: 'surface', iota, psi, turns: 1, orbit: null, cls: null, ring, cross: ring, reason: '' };
 }
 
 /**
@@ -283,6 +283,8 @@ function closedLineSurface(ctx, s) {
  * turns while the line has not filled its surface yet.
  * Returns { s, kind: 'surface' | 'cloud' | 'lost', iota, psi, turns, orbit, cls, reason }, and for
  * a surface of closed field lines `ring`, its cross-section at phi = 0, instead of orbit and cls.
+ * Every surface also has `cross`, its cross-section at phi = 0 as a closed curve of RING points
+ * (R, Z in turn) equally spaced in the curve parameter.
  */
 export function probe(ctx, s, turns, turnsMax, cfg, planes = 0) {
   const { axis } = ctx;
@@ -303,7 +305,7 @@ export function probe(ctx, s, turns, turnsMax, cfg, planes = 0) {
   const ring = new Float64Array(2 * RING);
   resampleCurve(orbit.pts, 2, 0, cls.order, cls.ts, cls.n, RING, 0, ring);
   const psi = fluxLabel(ctx.field.B, ring, RING, axis.R, axis.Z);
-  return { s, kind: 'surface', iota: cls.iota, psi, turns, orbit, cls, reason: '' };
+  return { s, kind: 'surface', iota: cls.iota, psi, turns, orbit, cls, cross: ring, reason: '' };
 }
 
 /**

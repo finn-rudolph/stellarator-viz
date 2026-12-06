@@ -1,12 +1,14 @@
 // The control panel on the right: field input and parameters, and below them the controls of the
-// view that is shown: psi slider and display options for the 3D view, plane, number of field lines,
-// turns and display options for the Poincare section. At the bottom, for both views: save as PNG.
+// view that is shown: psi slider and display options for the 3D view, plane, psi_max, number of
+// field lines, turns and display options for the Poincare section. At the bottom, for both views:
+// save as PNG.
 //
 // The panel owns what the user has typed. Each coordinate system and each input mode keeps its
 // own formulas, so switching back and forth loses nothing.
 
 import {
-  CUTAWAY_DEFAULT_DEG, EXPORT_SCALE, SECTION_LINES, SECTION_LINES_MAX, SECTION_TURNS, SECTION_TURNS_MAX,
+  CUTAWAY_DEFAULT_DEG, EXPORT_SCALE, SECTION_LINES, SECTION_LINES_MAX, SECTION_PSI_LIMIT, SECTION_SNAP, SECTION_TURNS,
+  SECTION_TURNS_MAX,
 } from '../../config.js';
 import { analyze, COORDS, MODES } from '../field/field.js';
 import { PRESETS } from '../presets.js';
@@ -77,7 +79,8 @@ function setFill(input) {
 export class Panel {
   /**
    * @param handlers { onField(spec), onPsi(fraction), onShowField(on), onCutaway(degrees),
-   *                   onSection({ phi (degrees), lines, turns }), onNewPoints(), onShowAxes(on), onExport() }
+   *                   onSection({ phi (degrees), lines, turns, psiMax }), onNewPoints(), onShowAxes(on), onExport() }
+   *                 psiMax is a multiple of the psi of the last closed surface
    */
   constructor(handlers) {
     this.handlers = handlers;
@@ -98,6 +101,7 @@ export class Panel {
     this.paramNames = [];    // parameters used by the formulas on screen
     this.preset = null;
     this.psiMax = 0;
+    this.wantedStartPsi = 1;     // psi_max of the Poincare section as last chosen; a field may allow less
 
     this._buildStatic();
   }
@@ -155,10 +159,21 @@ export class Panel {
     for (const id of ['phi', 'lines', 'turns']) {
       $(id).addEventListener('input', () => { this._showSection(); this.handlers.onSection(this.section); });
     }
+    // psi_max snaps to the last closed surface (1) when it is dragged close to it; the arrow keys step past it
+    const startPsi = $('start-psi');
+    let dragging = false;
+    startPsi.addEventListener('pointerdown', () => { dragging = true; });
+    for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, () => { dragging = false; });
+    startPsi.addEventListener('input', () => {
+      if (dragging && Math.abs(startPsi.value - 1) < SECTION_SNAP * (startPsi.max - startPsi.min)) startPsi.value = 1;
+      this.wantedStartPsi = +startPsi.value;
+      this._showSection();
+      this.handlers.onSection(this.section);
+    });
     $('new-points').addEventListener('click', () => this.handlers.onNewPoints());
     $('show-axes').addEventListener('change', e => this.handlers.onShowAxes(e.target.checked));
-    setupSectionLegend($('section-gradient'));
-    this.setSection({ phi: 0, lines: SECTION_LINES, turns: SECTION_TURNS });
+    this._setStartPsiLimit(SECTION_PSI_LIMIT);
+    this.setSection({ phi: 0, lines: SECTION_LINES, turns: SECTION_TURNS, psiMax: 1 });
 
     // export
     $('export').addEventListener('click', () => this.handlers.onExport());
@@ -391,6 +406,8 @@ export class Panel {
     this.setProgress(null);
     $('psi').disabled = false;
     $('psi-max').textContent = `last closed surface · ${formatFlux(info.psiMax)}`;
+    this._setStartPsiLimit(info.section.psiLimit);
+    this._showSection();
     const metres = v => (Math.abs(v) < 5e-5 ? 0 : v).toFixed(4);        // no "-0.0000"
     $('field-info').textContent =
       `Magnetic axis at R = ${metres(info.axis.R)} m, Z = ${metres(info.axis.Z)} m. ` +
@@ -461,25 +478,59 @@ export class Panel {
 
   // ---- Poincare section ------------------------------------------------------------------
 
-  get section() { return { phi: +$('phi').value, lines: +$('lines').value, turns: +$('turns').value }; }
+  get section() {
+    return { phi: +$('phi').value, lines: +$('lines').value, turns: +$('turns').value, psiMax: +$('start-psi').value };
+  }
 
-  /** @param values any of { phi (degrees), lines, turns }; out-of-range values go to the nearest allowed one */
+  /**
+   * @param values any of { phi (degrees), lines, turns, psiMax (multiple of the psi of the last closed
+   *               surface) }; out-of-range values go to the nearest allowed one
+   */
   setSection(values) {
-    for (const [id, value] of Object.entries(values)) if (Number.isFinite(value)) $(id).value = value;
+    const ids = { phi: 'phi', lines: 'lines', turns: 'turns', psiMax: 'start-psi' };
+    for (const [key, value] of Object.entries(values)) {
+      if (!Number.isFinite(value) || !ids[key]) continue;
+      $(ids[key]).value = value;
+      if (key === 'psiMax') this.wantedStartPsi = value;
+    }
     this._showSection();
   }
 
+  /**
+   * psi_max goes up to `limit` times the psi of the last closed surface for this field (less than
+   * SECTION_PSI_LIMIT if more would leave the region where field lines can be followed). The slider
+   * keeps the value last chosen, if the field allows it.
+   */
+  _setStartPsiLimit(limit) {
+    const slider = $('start-psi');
+    slider.max = limit;
+    slider.value = Math.min(this.wantedStartPsi, limit);
+    // the mark of the last closed surface, on the slider and on the colour bar of the field lines
+    const place = (block, at) => {
+      block.style.setProperty('--at', at);
+      block.querySelector('.mark-label').classList.toggle('end', at > 0.8);
+    };
+    place(slider.closest('.slider-block'), (1 - slider.min) / (limit - slider.min));
+    place($('section-gradient').closest('.colorbar'), 1 / limit);
+    setupSectionLegend($('section-gradient'), limit);
+  }
+
   _showSection() {
-    for (const id of ['phi', 'lines', 'turns']) setFill($(id));
+    for (const id of ['phi', 'start-psi', 'lines', 'turns']) setFill($(id));
     $('phi-value').textContent = `${$('phi').value}°`;
+    $('start-psi-value').textContent = this.psiMax ? formatFlux($('start-psi').value * this.psiMax) : '–';
     $('lines-value').textContent = $('lines').value;
     $('turns-value').textContent = $('turns').value;
   }
 
-  /** @param status { dots, fraction: part of the dots that are there, or null if nothing is running } */
-  setSectionStatus({ dots, fraction }) {
+  /**
+   * @param status { dots, escaped: lines that left the region where they can be followed,
+   *                 fraction: part of the work that is done, or null if nothing is running }
+   */
+  setSectionStatus({ dots, escaped, fraction }) {
     const status = $('section-status');
-    status.textContent = `${dots.toLocaleString('en-US').replace(/,/g, '\u202f')} dots`;
+    status.textContent = `${dots.toLocaleString('en-US').replace(/,/g, '\u202f')} dots` +
+      (escaped ? ` · ${escaped} line${escaped === 1 ? '' : 's'} escaped` : '');
     status.classList.toggle('busy', fraction !== null);
   }
 

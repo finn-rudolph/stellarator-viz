@@ -12,20 +12,54 @@ import { spec, R0, psiP, exactPsi } from './solovev.js';
 const engine = new Engine();
 const info = await engine.setField(spec);
 
+// psi_P of the last closed surface that the scan found
+const edgeP = psiP(R0 + engine.scan.lcfs.s, 0);
+
+/**
+ * psi inside the cross-section of the last closed surface scaled up by rho about the axis (R0, 0),
+ * as in exactPsi(): the flux of B_phi = B0 R0 / R through the scaled region, computed on the
+ * original one, where it is rho^2 B0 R0 / (R0 + rho (R - R0)).
+ */
+function scaledPsi(rho, n = 20000) {
+  const { B0, kappa } = spec.params;
+  const C = kappa * B0 * R0 * R0 / (2 * spec.params.q0);
+  const a = 2 * Math.sqrt(edgeP / C);
+  let sum = 0;
+  for (let i = 0; i < n; i++) {
+    const t = -Math.PI / 2 + (i + 0.5) * Math.PI / n;
+    const R = R0 * Math.sqrt(1 + a * Math.sin(t));
+    const zMax = kappa * R0 * R0 / R * Math.sqrt(edgeP / C) * Math.cos(t);
+    const dR = R0 * R0 * a * Math.cos(t) / (2 * R) * (Math.PI / n);
+    sum += 2 * zMax * rho * rho / (R0 + rho * (R - R0)) * dR;
+  }
+  return B0 * R0 * sum / TWO_PI;
+}
+
+/** The exact psi at (R, Z) as the page defines it: on the flux surface inside, by scaling outside. */
+function exactLabel(R, Z) {
+  if (psiP(R, Z) <= edgeP) return exactPsi(psiP(R, Z), 2000);
+  let lo = 1, hi = 4;                         // the scale that brings (R, Z) onto the last closed surface
+  for (let k = 0; k < 60; k++) {
+    const rho = 0.5 * (lo + hi);
+    if (psiP(R0 + (R - R0) / rho, Z / rho) > edgeP) lo = rho; else hi = rho;
+  }
+  return scaledPsi(0.5 * (lo + hi), 2000);
+}
+
 test('start points are uniform in psi inside the last closed surface', () => {
   const n = 3000;
   const points = engine.startPoints(n, 11);
   assert.equal(points.length, 3 * n);
   const u = [];                                   // psi of each point as a fraction of the largest psi
   for (let i = 0; i < n; i++) {
-    const R = points[3 * i], Z = points[3 * i + 1], rho = points[3 * i + 2];
-    assert.ok(rho * rho >= CFG.SECTION_PSI_MIN && rho <= 1, `radius ${rho}`);
+    const R = points[3 * i], Z = points[3 * i + 1], given = points[3 * i + 2];
+    assert.ok(given >= CFG.SECTION_PSI_MIN && given <= 1, `psi ${given}`);
     u.push(exactPsi(psiP(R, Z), 2000) / info.psiMax);
+    assert.ok(Math.abs(given - u[i]) < 5e-3, `psi ${given}, exactly ${u[i]}`);
   }
   u.sort((a, b) => a - b);
   assert.ok(u[n - 1] <= 1 + 1e-3, `a point outside the last closed surface: ${u[n - 1]}`);
-  // the radius is geometric, so the cut-off is at psi_min only roughly
-  assert.ok(u[0] > 0.5 * CFG.SECTION_PSI_MIN && u[0] < 3 * CFG.SECTION_PSI_MIN, `innermost point at ${u[0]}`);
+  assert.ok(u[0] > 0.5 * CFG.SECTION_PSI_MIN && u[0] < 1.5 * CFG.SECTION_PSI_MIN, `innermost point at ${u[0]}`);
   // Kolmogorov-Smirnov distance from the uniform distribution on [psi_min, 1]: 0.025 would be
   // exceeded by 5 % of truly uniform samples of this size
   let distance = 0;
@@ -51,6 +85,59 @@ test('start points are spread around the axis as the flux is', () => {
   assert.ok(expected > 0.6, `inboard share of the flux: ${expected}`);
   assert.ok(Math.abs(inboard / n - expected) < 3.5 * sigma, `inboard ${inboard / n}, expected ${expected}`);
   assert.ok(Math.abs(above / n - 0.5) < 3.5 * 0.5 / Math.sqrt(n), `above the midplane: ${above / n}`);
+});
+
+test('outside the last closed surface psi is the flux through its scaled cross-section', () => {
+  assert.equal(info.section.psiLimit, CFG.SECTION_PSI_LIMIT);
+  // the region of the start points reaches out to the scaled cross-section with the largest psi
+  const rho = engine.regionScale(CFG.SECTION_PSI_LIMIT);
+  assert.ok(rho > 1.2, `scale ${rho}`);
+  const exactTop = scaledPsi(rho) / exactPsi(edgeP);
+  assert.ok(Math.abs(exactTop - CFG.SECTION_PSI_LIMIT) < 3e-3 * CFG.SECTION_PSI_LIMIT, `psi there: ${exactTop}`);
+  assert.equal(engine.regionScale(0.5), 1);
+  assert.equal(engine.regionScale(1), 1);
+  assert.ok(engine.regionScale(1.5) > 1 && engine.regionScale(1.5) < rho);
+
+  const n = 3000, top = 1.6;
+  const points = engine.startPoints(n, 12, top);
+  assert.equal(points.length, 3 * n);
+  const u = [];
+  let outside = 0;
+  for (let i = 0; i < n; i++) {
+    const R = points[3 * i], Z = points[3 * i + 1], given = points[3 * i + 2];
+    const exact = exactLabel(R, Z) / info.psiMax;
+    assert.ok(Math.abs(given - exact) < 5e-3 * Math.max(exact, 1), `psi ${given}, exactly ${exact} at (${R}, ${Z})`);
+    assert.ok(given <= top, `psi ${given}`);
+    if (psiP(R, Z) > edgeP) outside++;
+    u.push(exact);
+  }
+  // uniform in psi from the cut-off to psi_max: the part outside the last closed surface as expected
+  const least = CFG.SECTION_PSI_MIN;
+  const expected = (top - 1) / (top - least);
+  const sigma = Math.sqrt(expected * (1 - expected) / n);
+  assert.ok(Math.abs(outside / n - expected) < 3.5 * sigma, `outside ${outside / n}, expected ${expected}`);
+  u.sort((a, b) => a - b);
+  let distance = 0;
+  u.forEach((x, i) => { distance = Math.max(distance, Math.abs((i + 0.5) / n - (x - least) / (top - least))); });
+  assert.ok(distance < 0.035, `distance from uniform: ${distance}`);
+});
+
+test('below the last closed surface the start points stay inside psi_max', () => {
+  const n = 1000, top = 0.3;
+  const points = engine.startPoints(n, 13, top);
+  assert.equal(points.length, 3 * n);
+  for (let i = 0; i < n; i++) {
+    const exact = exactPsi(psiP(points[3 * i], points[3 * i + 1]), 2000) / info.psiMax;
+    assert.ok(exact < top + 5e-3 && exact > 0.5 * CFG.SECTION_PSI_MIN * top, `psi ${exact}`);
+  }
+});
+
+test('a larger psi_max keeps the start points of a smaller one, in the same order', () => {
+  const small = engine.startPoints(60, 21, 1), large = engine.startPoints(200, 21, 1.8);
+  const kept = [];
+  for (let i = 0; i < large.length / 3; i++) if (large[3 * i + 2] <= 1) kept.push(...large.subarray(3 * i, 3 * i + 3));
+  assert.ok(kept.length >= small.length, `${kept.length / 3} points inside`);
+  assert.deepEqual(kept.slice(0, small.length), Array.from(small));
 });
 
 test('the same seed gives the same start points, and a longer draw starts with them', () => {

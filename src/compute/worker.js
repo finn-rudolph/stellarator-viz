@@ -3,12 +3,16 @@
 // Messages in:
 //   { type: 'field', id, spec }      compile a field, find its axis, scan for flux surfaces
 //   { type: 'surface', id, psi }     the surface (or Poincare cloud) for one value of psi
-//   { type: 'startPoints', id, count, seed }   random field lines for the Poincare section
+//   { type: 'startPoints', id, count, seed, psiMax }
+//                                    random field lines for the Poincare section, psi up to psiMax
+//                                    times that of the last closed surface
 // Messages out (all carry the id of the request they answer):
 //   { type: 'progress', id, fraction, stage }
 //   { type: 'field', id, info }      or { type: 'error', request: 'field', id, message, formula }
 //   { type: 'surface', id, result }  or { type: 'error', request: 'surface', id, message }
-//   { type: 'startPoints', id, seed, points }   or { type: 'error', request: 'startPoints', id, message }
+//   { type: 'startPoints', id, seed, psiMax, points, scale }
+//                                    scale: size of the region of the points, in sizes of the last
+//                                    closed surface; or { type: 'error', request: 'startPoints', id, message }
 //
 // A newer 'field' request cancels the one that is running: the scan checks between start points.
 
@@ -57,8 +61,9 @@ function surface(msg) {
 
 function startPoints(msg) {
   try {
-    const points = engine.startPoints(msg.count, msg.seed);
-    postMessage({ type: 'startPoints', id: msg.id, seed: msg.seed, points }, [points.buffer]);
+    const points = engine.startPoints(msg.count, msg.seed, msg.psiMax);
+    const scale = engine.regionScale(msg.psiMax);
+    postMessage({ type: 'startPoints', id: msg.id, seed: msg.seed, psiMax: msg.psiMax, points, scale }, [points.buffer]);
   } catch (e) {
     postMessage({ type: 'error', request: 'startPoints', id: msg.id, message: e.message || String(e), formula: null });
   }

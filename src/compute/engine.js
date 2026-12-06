@@ -3,7 +3,7 @@
 //
 //   setField(spec)      compile the field, find the magnetic axis, scan for flux surfaces
 //   surfaceAt(psi)      the flux surface with that flux label, or a Poincare cloud if there is none
-//   startPoints(n, seed) random field lines for the Poincare section
+//   startPoints(n, seed, psiMax)   random field lines for the Poincare section
 
 import * as CFG from '../../config.js';
 import { buildField } from '../field/field.js';
@@ -14,7 +14,7 @@ import { scanField, probe, startForPsi } from './scan.js';
 import { pressureAxis } from './pressure.js';
 import { buildSurface } from './surface.js';
 import { buildCloud } from './poincare.js';
-import { startPoints } from './section.js';
+import { FluxMap, startPoints } from './section.js';
 
 const classifyCfg = {
   maxGap: CFG.MAX_GAP, maxRoughness: CFG.MAX_ROUGHNESS,
@@ -23,7 +23,7 @@ const classifyCfg = {
 };
 
 export class Engine {
-  constructor() { this.ctx = null; this.scan = null; this.info = null; this.edgeRing = null; }
+  constructor() { this.ctx = null; this.scan = null; this.info = null; this.fluxMap = null; }
 
   /**
    * @param spec  { coords, mode, formulas, params, axisGuess: [exprR, exprZ], limit: expr or '' }
@@ -31,7 +31,7 @@ export class Engine {
    * Throws an Error with a readable message if the field cannot be used.
    */
   async setField(spec, hooks = {}) {
-    this.ctx = null; this.scan = null; this.info = null; this.edgeRing = null;
+    this.ctx = null; this.scan = null; this.info = null; this.fluxMap = null;
     const progress = hooks.progress || (() => {});
     const field = buildField(spec);
 
@@ -109,7 +109,7 @@ export class Engine {
       const found = this._surface(last.s);
       const before = scan.surfaces.length > 1 ? scan.surfaces[scan.surfaces.length - 2].psi : 0;
       if (found.kind === 'surface' && found.p.psi > before) {
-        last.psi = found.p.psi; last.iota = found.p.iota;
+        last.psi = found.p.psi; last.iota = found.p.iota; last.cross = found.p.cross;
         scan.lcfs = last;
         edge = found;
         break;
@@ -124,13 +124,16 @@ export class Engine {
     let { bMin, bMax } = edge.mesh;
     const rMax = edge.mesh.rMax, zMax = edge.mesh.zMax;
 
-    // For the Poincare section: the last closed surface in the plane phi = 0 (the first ring of
-    // the mesh, where x = R), and the box in the (R, Z) plane that holds it at every phi.
+    // For the Poincare section: psi everywhere in the plane phi = 0 (see FluxMap), and the box in
+    // the (R, Z) plane that holds the last closed surface at every phi.
+    this.fluxMap = new FluxMap(axis, scan.surfaces, field.B, {
+      limit: CFG.SECTION_PSI_LIMIT,
+      // the start points stay where field lines can be followed, and well away from R = 0
+      box: { Rmin: Math.max(tracer.Rmin, 0.05 * axis.R), Rmax: tracer.Rmax, Zmin: tracer.Zmin, Zmax: tracer.Zmax },
+    });
     const frame = { rMin: Infinity, rMax: -Infinity, zMin: Infinity, zMax: -Infinity };
     {
-      const { nTheta, positions: pos } = edge.mesh;
-      this.edgeRing = new Float64Array(2 * nTheta);
-      for (let i = 0; i < nTheta; i++) { this.edgeRing[2 * i] = pos[3 * i]; this.edgeRing[2 * i + 1] = pos[3 * i + 2]; }
+      const pos = edge.mesh.positions;
       for (let v = 0; v < pos.length; v += 3) {
         const R = Math.hypot(pos[v], pos[v + 1]), Z = pos[v + 2];
         if (R < frame.rMin) frame.rMin = R;
@@ -189,6 +192,7 @@ export class Engine {
       // what the Poincare section needs besides the field itself
       section: {
         frame,
+        psiLimit: this.fluxMap.limit,     // largest psi of the start points, as a multiple of psiMax
         box: { Rmin: tracer.Rmin, Rmax: tracer.Rmax, Zmin: tracer.Zmin, Zmax: tracer.Zmax },
         axis: axisTab,                 // the axis at every phi, for axisAt()
       },
@@ -198,13 +202,23 @@ export class Engine {
 
   /**
    * Field lines for the Poincare section: `count` random points in the plane phi = 0, uniform in
-   * toroidal flux inside the last closed surface. Float64Array of R, Z, radius (0 at the axis ..
-   * 1 at the last closed surface) per point.
+   * toroidal flux where psi is at most `fraction` times the psi of the last closed surface (up to
+   * info.section.psiLimit). Float64Array of R, Z and psi as a multiple of the last closed surface's,
+   * per point.
    */
-  startPoints(count, seed) {
+  startPoints(count, seed, fraction = 1) {
     if (!this.ctx) throw new Error('No field has been set');
-    const { ctx, edgeRing } = this;
-    return startPoints(edgeRing, edgeRing.length / 2, ctx.axis, ctx.field.B, count, seed, CFG.SECTION_PSI_MIN);
+    const map = this.fluxMap;
+    return startPoints(map, this.ctx.field.B, count, seed, fraction * map.psiEdge, CFG.SECTION_PSI_MIN);
+  }
+
+  /**
+   * How many times the size of the cross-section of the last closed surface the region of the start
+   * points is, for psi up to `fraction` times that of the last closed surface (1 if fraction <= 1).
+   */
+  regionScale(fraction) {
+    if (!this.ctx) throw new Error('No field has been set');
+    return this.fluxMap.scaleFor(Math.min(fraction, this.fluxMap.limit) * this.fluxMap.psiEdge);
   }
 
   /** Trace from a distance s outboard of the axis and build what is found there. */

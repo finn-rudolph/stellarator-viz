@@ -104,6 +104,17 @@
         <div class="slider-ends"><span>plane of the section</span></div>
       </div>
       <div class="slider-block">
+        <div class="slider-head"><span class="symbol"><i>ψ</i><sub>max</sub></span><output id="start-psi-value">–</output></div>
+        <div class="marked">
+          <input id="start-psi" type="range" min="0.005" max="2" step="0.005" value="1" aria-label="psi max">
+          <span id="start-psi-mark" class="mark" aria-hidden="true"></span>
+        </div>
+        <div class="slider-ends marked-ends">
+          <span>magnetic axis</span>
+          <span id="start-psi-mark-label" class="mark-label">last closed surface</span>
+        </div>
+      </div>
+      <div class="slider-block">
         <div class="slider-head"><span class="label">Field lines</span><output id="lines-value"></output></div>
         <input id="lines" type="range" min="10" max="200" step="1" value="40">
       </div>
@@ -115,8 +126,10 @@
         <button id="new-points" type="button">New points</button>
         <span id="section-status" class="status"></span>
       </div>
-      <p class="note small">Each field line starts at a random point inside the last closed surface (uniform in
-        toroidal flux) and leaves one dot every time it crosses the plane.</p>
+      <p class="note small">Each field line starts at a random point with <i>ψ</i> up to <i>ψ</i><sub>max</sub>
+        (uniform in toroidal flux) and leaves one dot every time it crosses the plane. Outside the last closed
+        surface, <i>ψ</i> is the flux through its cross-section at <i>φ</i> = 0, scaled up about the magnetic
+        axis.</p>
     </section>
 
     <section id="section-display" hidden>
@@ -129,8 +142,14 @@
 
       <div class="colorbar">
         <div class="colorbar-head"><span class="label">Colour: where the field line starts</span></div>
-        <div id="section-gradient" class="gradient"></div>
-        <div class="slider-ends"><span>magnetic axis</span><span>last closed surface</span></div>
+        <div class="marked">
+          <div id="section-gradient" class="gradient"></div>
+          <span id="section-gradient-mark" class="mark" aria-hidden="true"></span>
+        </div>
+        <div class="slider-ends marked-ends">
+          <span>magnetic axis</span>
+          <span id="section-gradient-mark-label" class="mark-label">last closed surface</span>
+        </div>
       </div>
     </section>
 

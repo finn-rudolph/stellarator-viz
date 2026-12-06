@@ -276,10 +276,13 @@ export function surfaceEntries(result, psiMax, display) {
  * @param picture SectionView.describe()
  */
 export function sectionEntries(picture) {
-  const { phi, lines, turns, dots, seed, range, mark, axes } = picture;
+  const { phi, lines, turns, dots, seed, range, mark, axes, psiMax, escaped, field } = picture;
   const entries = [['Title', `Poincaré section at φ = ${phi}°`]];
   entries.push(['Plane', `φ = ${phi}°`]);
-  entries.push(['Field lines', String(lines)]);
+  const top = field?.info?.psiMax;
+  entries.push(['psi_max', (top ? `${sig(psiMax * top)} Wb, ` : '') +
+    (psiMax === 1 ? 'the last closed surface' : `${sig(psiMax, 4)} times the psi of the last closed surface`)]);
+  entries.push(['Field lines', escaped ? `${lines}, of which ${escaped} escaped` : String(lines)]);
   entries.push(['Turns per field line', String(turns)]);
   entries.push(['Dots', String(dots)]);
   entries.push(['Random seed', String(seed)]);

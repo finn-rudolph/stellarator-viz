@@ -5,13 +5,13 @@
 //
 // The 2D view (Poincare section) asks the worker for its start points and has the field lines
 // followed by workers of its own (see sectionView.js). Display options and the camera only touch
-// the 3D view; the plane, the number of field lines and of turns only the 2D view.
+// the 3D view; the plane, psi_max, the number of field lines and of turns only the 2D view.
 //
 // "Save PNG" saves the view that is shown (see export.js), with the settings of the picture.
 //
 // Optional URL parameters, handy for bookmarks:
-//   ?preset=l2|l3|dommaschk|tokamak|islands|closed|sheared   &coords=cyl|cart   &psi=0..1   &cut=degrees   &field=0
-//   &view=2d   &phi=degrees   &lines=number   &turns=number   &seed=number   &axes=0
+//   ?preset=l2|l3|dommaschk|tokamak|islands|closed|sheared|perturbed   &coords=cyl|cart   &psi=0..1   &cut=degrees
+//   &field=0   &view=2d   &phi=degrees   &psimax=0..2   &lines=number   &turns=number   &seed=number   &axes=0
 
 import { SECTION_LINES_MAX } from '../config.js';
 import {
@@ -78,8 +78,8 @@ const panel = new Panel({
 });
 
 const section = new SectionView($('section'), {
-  requestStartPoints(seed) {
-    worker.postMessage({ type: 'startPoints', id: fieldId, count: SECTION_LINES_MAX, seed });
+  requestStartPoints(seed, psiMax) {
+    worker.postMessage({ type: 'startPoints', id: fieldId, count: SECTION_LINES_MAX, seed, psiMax });
   },
   onStatus(status) {
     panel.setSectionStatus(status);
@@ -118,12 +118,12 @@ worker.onmessage = event => {
       fieldInfo = msg.info;
       psiMax = msg.info.psiMax;
       scene.setField(msg.info);
-      panel.setFieldInfo(msg.info);
+      panel.setFieldInfo(msg.info);                   // may lower psi_max to what this field allows
       showViewMessage('');
       panel.setPsiFraction(panel.psiFraction);
       surfaceBusy = false;
       requestSurface(panel.psiFraction);
-      section.setField(fieldId, fieldSpec, fieldName, msg.info);
+      section.setField(fieldId, fieldSpec, fieldName, msg.info, { psiMax: panel.section.psiMax });
       break;
     case 'surface':
       scene.setSurface(msg.result);
@@ -134,7 +134,7 @@ worker.onmessage = event => {
       updateExport();
       break;
     case 'startPoints':
-      section.setStartPoints(msg.id, msg.seed, msg.points);
+      section.setStartPoints(msg.id, msg.seed, msg.psiMax, msg.points, msg.scale);
       break;
     case 'error':
       if (msg.request === 'field') {
@@ -147,6 +147,7 @@ worker.onmessage = event => {
         updateExport();
         showViewMessage('No field to show. See the message in the panel.');
       } else {
+        if (msg.request === 'startPoints') section.startPointsFailed();
         panel.showFieldError(msg.message);
         flushWanted();
       }
@@ -283,6 +284,7 @@ const startCut = parseFloat(query.get('cut'));
 if (startCut > 0) panel.setCutaway(Math.min(startCut, 350));
 panel.setSection({
   phi: parseFloat(query.get('phi')), lines: parseFloat(query.get('lines')), turns: parseFloat(query.get('turns')),
+  psiMax: parseFloat(query.get('psimax')),
 });
 section.set(panel.section);
 if (/^\d+$/.test(query.get('seed') || '')) section.setSeed(Number(query.get('seed')));

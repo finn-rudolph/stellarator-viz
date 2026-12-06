@@ -12,10 +12,12 @@
 //                                       where the lines are; another job starts afresh.
 //   { type: 'stop' }                    stop working (a later target with the same job continues)
 // Messages out:
-//   { type: 'points', job, index, from, count, points }
+//   { type: 'points', job, index, from, count, points, lost }
 //                                       new crossings. Entry k says: line index[k] has count[k] new
 //                                       crossings, the first being its from[k]-th. Their R, Z pairs
-//                                       follow each other in `points`.
+//                                       follow each other in `points`. `lost` lists the lines that
+//                                       have left the region where they can be followed since the
+//                                       last message: they get no more crossings.
 //   { type: 'idle', job }               the target has been reached
 //   { type: 'error', message }
 //
@@ -70,7 +72,7 @@ async function work() {
 
       // bring the lines up to `limit` crossings, as many lines as fit into one slice
       const started = performance.now();
-      const index = [], from = [], count = [], parts = [];
+      const index = [], from = [], count = [], parts = [], lost = [];
       let total = 0, roundDone = true;
       for (const i of indices) {
         if (lines.lost(i) || lines.done(i) >= limit) continue;
@@ -79,12 +81,13 @@ async function work() {
         const out = new Float64Array(2 * (limit - first));
         const n = lines.advance(i, limit, out);
         if (n) { index.push(i); from.push(first); count.push(n); parts.push(out.subarray(0, 2 * n)); total += n; }
+        if (lines.lost(i)) lost.push(i);
       }
-      if (total) {
+      if (total || lost.length) {
         const points = new Float64Array(2 * total);
         let o = 0;
         for (const part of parts) { points.set(part, o); o += part.length; }
-        postMessage({ type: 'points', job: seen.job, index, from, count, points }, [points.buffer]);
+        postMessage({ type: 'points', job: seen.job, index, from, count, points, lost }, [points.buffer]);
       }
       if (roundDone) {
         if (limit >= turns) { postMessage({ type: 'idle', job: seen.job }); break; }
