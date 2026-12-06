@@ -19,7 +19,7 @@ copies of scripts for hours after they have changed. A hard reload does not refr
 the web workers, so the page can end up waiting for an outdated worker; emptying the browser cache
 is the only way out then.
 
-Optional URL parameters: `?preset=l2|l3|dommaschk|tokamak|islands|closed|sheared`, `&coords=cyl|cart`,
+Optional URL parameters: `?preset=l2|l3|dommaschk|tokamak|islands|closed|sheared|perturbed`, `&coords=cyl|cart`,
 `&psi=0..1` (fraction of the largest ψ), `&cut=<degrees>`, `&field=0`; for the Poincaré section
 `&view=2d`, `&phi=<degrees>`, `&lines=<number>`, `&turns=<number>`, `&seed=<number>` (the random seed of
 the start points, as stored in a saved image), `&axes=0`.
@@ -58,9 +58,9 @@ example `s = x^2/a^2 + y^2/b^2`). Enter (or the Apply button) applies an edited 
 in the definitions; moving a parameter slider applies on release. Lengths are in metres and **B**
 in tesla.
 
-The last two examples are the exact three-dimensional equilibria of M. Landreman, "Analytic
-toroidal 3D MHD equilibria and steady Euler flows with invariant surfaces" (2026), in the paper's
-normalisation.
+The two examples "Analytic 3D equilibrium" are the exact three-dimensional equilibria of M.
+Landreman, "Analytic toroidal 3D MHD equilibria and steady Euler flows with invariant surfaces"
+(2026), in the paper's normalisation. The last example is a perturbed version of the one with shear.
 
 **Flux surface.** The slider sets the flux label ψ = Ψ_T / 2π in weber, where Ψ_T is the toroidal
 flux through the cross-section of the surface. It runs from the magnetic axis to the last closed

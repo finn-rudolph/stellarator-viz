@@ -60,6 +60,17 @@ d = sin(xi)*sinh(nu)
 A = c*sigma - d*nu
 D = c*nu + d*sigma`;
 const SHEARED_Z = v => `-(sin(xi)*cosh(nu)*cos(lambda*${v}) + cos(xi)*sinh(nu)*sin(lambda*${v}))/lambda`;
+const SHEARED_P_CYL = 'P = R^4 + eps*R^2*cos(2*phi)\nQ = eps*R^2*sin(2*phi)';
+const SHEARED_P_XY = 'P = (x^2 + y^2)^2 + eps*(x^2 - y^2)\nQ = 2*eps*x*y';
+const SHEARED_E = 'E1 = (A*x + D*y)*cos(lambda*z) + (A*y - D*x)*sin(lambda*z)\n' +
+  'E2 = (A*y - D*x)*cos(lambda*z) - (A*x + D*y)*sin(lambda*z)';
+
+// Perturbation of the field with shear: the poloidal field (B_R, B_Z) = (-d chi/dZ, d chi/dR)/R of
+//     chi = (delta/2) r^2 U,   r^2 = (R - R0)^2 + Z^2,   r U = (R - R0) cos(beta phi) + Z sin(beta phi),
+// that is (delta/2) r^2 cos(theta - beta phi) with theta the angle around the circle R = R0, Z = 0.
+// It is divergence-free for any beta, and periodic in phi for whole numbers beta.
+const PERTURBATION = v => `r = sqrt(${v}^2 + (R - R0)^2)\nU = ((R - R0)*cos(bphi) + ${v}*sin(bphi))/r`;
+const PERTURBATION_Z = 'delta/(2*R)*((R - R0)*U + r*cos(bphi))';
 
 export const PRESETS = [
   {
@@ -192,10 +203,8 @@ export const PRESETS = [
       cart: ['-E2/(2*w)', 'E1/(2*w)', SHEARED_Z('z')],
     },
     definitions: {
-      cyl: `P = R^4 + eps*R^2*cos(2*phi)\nQ = eps*R^2*sin(2*phi)\n${SHEARED}`,
-      cart: `P = (x^2 + y^2)^2 + eps*(x^2 - y^2)\nQ = 2*eps*x*y\n${SHEARED}\n` +
-        'E1 = (A*x + D*y)*cos(lambda*z) + (A*y - D*x)*sin(lambda*z)\n' +
-        'E2 = (A*y - D*x)*cos(lambda*z) - (A*x + D*y)*sin(lambda*z)',
+      cyl: `${SHEARED_P_CYL}\n${SHEARED}`,
+      cart: `${SHEARED_P_XY}\n${SHEARED}\n${SHEARED_E}`,
     },
     params: {
       eps: { value: 2, min: 0.1, max: 3, step: 0.1 },
@@ -203,6 +212,42 @@ export const PRESETS = [
       lambda: { value: 2, min: 0.5, max: 4, step: 0.1 },
     },
     // the axis is the ellipse sigma = S; look out to the surface psi = 1/8, where sigma = S + pi/6
+    axisGuess: ['sqrt((sqrt(4*S^2 + eps^2) - eps)/2)', '0'],
+    limit: 'sqrt((sqrt(4*(S + pi/6)^2 + eps^2) - eps)/2) - sqrt((sqrt(4*S^2 + eps^2) - eps)/2)',
+  },
+  {
+    id: 'perturbed',
+    name: 'Perturbed field with shear (Landreman)',
+    note: 'A perturbed version of Landreman\'s magnetic field with shear (the example above). The ' +
+      'perturbation, of strength delta, is a poloidal field around the circle R = R0, Z = 0 whose ' +
+      'direction turns beta times per turn around the torus. With these values it splits the ' +
+      'surface with ι = −12/5 into a chain of five islands.',
+    mode: 'B',
+    formulas: {
+      cyl: [
+        'R*(A*sin(lambda*Z) + D*cos(lambda*Z))/(2*w) - delta/(2*R)*(Z*U + r*sin(bphi))',
+        'R*(A*cos(lambda*Z) - D*sin(lambda*Z))/(2*w)',
+        `${SHEARED_Z('Z')} + ${PERTURBATION_Z}`,
+      ],
+      cart: [
+        '-E2/(2*w) - delta*x*(z*U + r*sin(bphi))/(2*R^2)',
+        'E1/(2*w) - delta*y*(z*U + r*sin(bphi))/(2*R^2)',
+        `${SHEARED_Z('z')} + ${PERTURBATION_Z}`,
+      ],
+    },
+    definitions: {
+      cyl: `${SHEARED_P_CYL}\n${SHEARED}\n${PERTURBATION('Z')}\nbphi = beta*phi`,
+      cart: `${SHEARED_P_XY}\n${SHEARED}\n${SHEARED_E}\nR = sqrt(x^2 + y^2)\n${PERTURBATION('z')}\n` +
+        'bphi = beta*atan2(y, x)',
+    },
+    params: {
+      eps: { value: 2, min: 0.1, max: 3, step: 0.1 },
+      S: { value: 1, min: 0.7, max: 2, step: 0.05 },
+      lambda: { value: 2, min: 0.5, max: 4, step: 0.1 },
+      delta: { value: 0.065, min: 0, max: 0.2, step: 0.005 },
+      R0: { value: 1, min: 0.5, max: 2, step: 0.05 },
+      beta: { value: 2, min: -4, max: 4, step: 1 },
+    },
     axisGuess: ['sqrt((sqrt(4*S^2 + eps^2) - eps)/2)', '0'],
     limit: 'sqrt((sqrt(4*(S + pi/6)^2 + eps^2) - eps)/2) - sqrt((sqrt(4*S^2 + eps^2) - eps)/2)',
   },
